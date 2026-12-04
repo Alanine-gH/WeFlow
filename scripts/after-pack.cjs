@@ -40,7 +40,35 @@ function patchWcdbDylib(dylibPath) {
   return true
 }
 
+function ensureWindowsMediumIntegrity(targetPath) {
+  if (!existsSync(targetPath)) {
+    return
+  }
+  try {
+    const aclText = execFileSync('icacls', [targetPath, '/L'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    if (!/Low Mandatory Level|S-1-16-4096/i.test(aclText)) {
+      return
+    }
+    execFileSync('icacls', [targetPath, '/setintegritylevel', '(OI)(CI)Medium'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    console.log(`[afterPack] Cleared Low Mandatory Level on ${targetPath}`)
+  } catch (err) {
+    console.warn(`[afterPack] Failed to raise integrity level on ${targetPath}:`, err?.message || err)
+  }
+}
+
 module.exports = async function afterPack(context) {
+  if (context.electronPlatformName === 'win32') {
+    const { dirname } = require('path')
+    ensureWindowsMediumIntegrity(dirname(context.appOutDir))
+    ensureWindowsMediumIntegrity(context.appOutDir)
+    return
+  }
   if (context.electronPlatformName !== 'darwin') {
     return
   }

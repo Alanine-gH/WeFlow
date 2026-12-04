@@ -1,3 +1,4 @@
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -7,6 +8,30 @@ const runtimeNames = [
   'vcruntime140.dll',
   'vcruntime140_1.dll',
 ];
+
+function ensureMediumIntegrity(projectRoot, electronExePath) {
+  if (!fs.existsSync(electronExePath)) {
+    return;
+  }
+  try {
+    const aclText = execFileSync('icacls', [electronExePath, '/L'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    if (!/Low Mandatory Level|S-1-16-4096/i.test(aclText)) {
+      return;
+    }
+    execFileSync('icacls', [projectRoot, '/setintegritylevel', '(OI)(CI)Medium'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    console.log(`[prepare-electron-runtime] cleared Low Mandatory Level on ${projectRoot}`);
+  } catch (err) {
+    console.warn(
+      `[prepare-electron-runtime] warning: electron.exe has Low Mandatory Level and could not be raised to Medium (${err && err.message ? err.message : err}). Run from a normal (Medium) terminal: icacls "${projectRoot}" /setintegritylevel "(OI)(CI)Medium"`
+    );
+  }
+}
 
 function copyIfDifferent(sourcePath, targetPath) {
   const source = fs.statSync(sourcePath);
@@ -32,7 +57,13 @@ function main() {
   const sourceDir = path.join(projectRoot, 'resources', 'runtime', 'win32');
   const targetDir = path.join(projectRoot, 'node_modules', 'electron', 'dist');
 
-  if (!fs.existsSync(sourceDir) || !fs.existsSync(targetDir)) {
+  if (!fs.existsSync(targetDir)) {
+    return;
+  }
+
+  ensureMediumIntegrity(projectRoot, path.join(targetDir, 'electron.exe'));
+
+  if (!fs.existsSync(sourceDir)) {
     return;
   }
 

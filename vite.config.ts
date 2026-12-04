@@ -3,6 +3,11 @@ import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron'
 import { resolve } from 'path'
 
+// 防止宿主环境（如 DSH agent）泄漏的 ELECTRON_RUN_AS_NODE=1 经 vite 继承给 electron 子进程，
+// 导致主进程以纯 Node 模式启动：require('electron') 拿不到 app API，
+// electron-store 回退到 env-paths('WeFlow') 的 Roaming\WeFlow-nodejs\Config 路径并触发 EPERM。
+delete process.env.ELECTRON_RUN_AS_NODE
+
 const handleElectronOnStart = (options: { reload: () => void }) => {
   options.reload()
 }
