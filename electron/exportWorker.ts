@@ -573,8 +573,16 @@ async function runLegacyEngine() {
 
 async function run() {
   if (shouldUseWeliveEngine()) {
-    const result = await runWeliveEngine()
-    if (!isWeliveNativeCrashResult(result)) {
+    // 任何 WeLive 失败（含 build expired 过期退出、spawn 异常）都回退 Legacy 引擎，
+    // 只有明确成功才直接返回（原逻辑仅在原生内存崩溃 0xC0000005 时回退，
+    // 导致 welive.exe 构建过期后导出直接失败）。
+    let result: any
+    try {
+      result = await runWeliveEngine()
+    } catch (error) {
+      result = { success: false, error: String(error) }
+    }
+    if (result && result.success) {
       flushProgress()
       flushCreatedPaths()
       parentPort?.postMessage({
