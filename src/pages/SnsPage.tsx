@@ -1220,9 +1220,15 @@ export default function SnsPage() {
                     }
                 } else {
                     if (result.timeline.length > 0) {
-                        const merged = [...postsRef.current, ...result.timeline!].sort((a, b) => b.createTime - a.createTime)
-                        setPosts(merged)
-                        void persistSnsPageCache({ posts: merged })
+                        const existingIds = new Set(postsRef.current.map((p: SnsPost) => p.id))
+                        const uniqueOlder = result.timeline.filter((p: SnsPost) => !existingIds.has(p.id))
+                        if (uniqueOlder.length > 0) {
+                            const merged = [...postsRef.current, ...uniqueOlder].sort((a, b) => b.createTime - a.createTime)
+                            setPosts(merged)
+                            void persistSnsPageCache({ posts: merged })
+                        } else {
+                            setHasMore(false)
+                        }
                     }
                     if (result.timeline.length < limit) {
                         setHasMore(false)
@@ -2035,38 +2041,47 @@ export default function SnsPage() {
         </div>
     ), [handlePostDelete, openAuthorTimeline, triggerInstalled])
 
+    const snsVirtuosoContext = useMemo(() => ({
+        hasMore,
+        hasNewer,
+        loading,
+        loadingNewer,
+        visibleCount: visiblePosts.length,
+        onLoadNewer: () => void loadPosts({ direction: 'newer' })
+    }), [hasMore, hasNewer, loadPosts, loading, loadingNewer, visiblePosts.length])
+
     const snsVirtuosoComponents = useMemo(() => ({
-        Header: () => (
+        Header: ({ context }: { context?: typeof snsVirtuosoContext }) => (
             <>
-                {loadingNewer && (
+                {context?.loadingNewer && (
                     <div className="status-indicator loading-newer">
                         <RefreshCw size={14} className="spinning" />
                         <span>正在检查更新动态</span>
                     </div>
                 )}
 
-                {!loadingNewer && hasNewer && (
-                    <button type="button" className="status-indicator newer-hint" onClick={() => void loadPosts({ direction: 'newer' })}>
+                {!context?.loadingNewer && context?.hasNewer && (
+                    <button type="button" className="status-indicator newer-hint" onClick={context.onLoadNewer}>
                         有新动态，点击查看
                     </button>
                 )}
             </>
         ),
-        Footer: () => (
+        Footer: ({ context }: { context?: typeof snsVirtuosoContext }) => (
             <>
-                {loading && visiblePosts.length > 0 && (
+                {context?.loading && (context?.visibleCount || 0) > 0 && (
                     <div className="status-indicator loading-more">
                         <RefreshCw size={14} className="spinning" />
                         <span>正在加载更多</span>
                     </div>
                 )}
 
-                {!hasMore && visiblePosts.length > 0 && (
+                {!context?.hasMore && (context?.visibleCount || 0) > 0 && (
                     <div className="status-indicator no-more">已加载全部动态</div>
                 )}
             </>
         )
-    }), [hasMore, hasNewer, loadPosts, loading, loadingNewer, visiblePosts.length])
+    }), [])
 
     return (
         <div className="sns-page-layout">
@@ -2252,6 +2267,7 @@ export default function SnsPage() {
                                 ref={postsVirtuosoRef}
                                 className="sns-posts-scroll"
                                 data={visiblePosts}
+                                context={snsVirtuosoContext}
                                 computeItemKey={(_, post) => post.id}
                                 itemContent={renderPostItem}
                                 components={snsVirtuosoComponents}
@@ -2260,8 +2276,8 @@ export default function SnsPage() {
                                     postsContainerRef.current = ref instanceof HTMLElement ? ref : null
                                 }}
                                 defaultItemHeight={220}
-                                increaseViewportBy={{ top: 260, bottom: 520 }}
-                                overscan={{ main: 900, reverse: 480 }}
+                                increaseViewportBy={{ top: 120, bottom: 260 }}
+                                overscan={200}
                             />
                         )}
                     </div>

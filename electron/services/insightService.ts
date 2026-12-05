@@ -729,7 +729,7 @@ class InsightService {
       return { success: false, message: '请先在设置中开启「AI 足迹总结」' }
     }
 
-    const { apiBaseUrl, apiKey, model, maxTokens } = this.getSharedAiModelConfig()
+    const { apiBaseUrl, apiKey, model, maxTokens } = this.getSharedAiModelConfig('aiModelFeatureFootprint')
     if (!apiBaseUrl || !apiKey) {
       return { success: false, message: '请先填写通用 AI 模型配置（API 地址和 Key）' }
     }
@@ -872,7 +872,7 @@ ${topMentionText}
       }
     }
 
-    const { apiBaseUrl, apiKey, model, maxTokens } = this.getSharedAiModelConfig()
+    const { apiBaseUrl, apiKey, model, maxTokens } = this.getSharedAiModelConfig('aiModelFeatureMessageAnalysis')
     if (!apiBaseUrl || !apiKey) {
       return { success: false, message: '请先填写通用 AI 模型配置（API 地址和 Key）' }
     }
@@ -1035,7 +1035,7 @@ ${afterText}
     return this.config.get('aiInsightEnabled') === true
   }
 
-  private getSharedAiModelConfig(): SharedAiModelConfig {
+  private getSharedAiModelConfig(featureConfigKey?: string): SharedAiModelConfig {
     const apiBaseUrl = String(
       this.config.get('aiModelApiBaseUrl')
       || this.config.get('aiInsightApiBaseUrl')
@@ -1046,8 +1046,10 @@ ${afterText}
       || this.config.get('aiInsightApiKey')
       || ''
     ).trim()
+    const featureOverride = featureConfigKey ? String(this.config.get(featureConfigKey) || '').trim() : ''
     const model = String(
-      this.config.get('aiModelApiModel')
+      featureOverride
+      || this.config.get('aiModelApiModel')
       || this.config.get('aiInsightApiModel')
       || 'gpt-4o-mini'
     ).trim() || 'gpt-4o-mini'
@@ -1552,7 +1554,7 @@ ${afterText}
     if (!sessionId) return { success: false, message: '会话无效，无法生成见解' }
     if (!this.isEnabled()) return { success: false, message: '请先在设置中开启「AI 见解」' }
 
-    const { apiBaseUrl, apiKey, model, maxTokens } = this.getSharedAiModelConfig()
+    const { apiBaseUrl, apiKey, model, maxTokens } = this.getSharedAiModelConfig('aiModelFeatureInsight')
     const allowContext = this.config.get('aiInsightAllowContext') as boolean
     const contextCount = (this.config.get('aiInsightContextCount') as number) || 40
     const resolvedDisplayName = await this.resolveInsightSessionDisplayName(sessionId, displayName)

@@ -80,12 +80,20 @@ export default function AIChatPage() {
   const [memories, setMemories] = useState<MemoryItem[]>([])
   const [activeTab, setActiveTab] = useState<'chat' | 'memory'>('chat')
 
-  const [aiStatus, setAiStatus] = useState<{ configured: boolean; model: string }>({
+  const [aiStatus, setAiStatus] = useState<{ configured: boolean; model: string; selectedModels: string[] }>({
     configured: false,
-    model: '未配置'
+    model: '未配置',
+    selectedModels: []
   })
+  const [selectedModel, setSelectedModel] = useState('')
   const [inputValue, setInputValue] = useState('')
   const [sending, setSending] = useState(false)
+  const [pendingUserPrompt, setPendingUserPrompt] = useState('')
+  const [liveStatusText, setLiveStatusText] = useState('')
+  const [liveRoundText, setLiveRoundText] = useState('')
+  const [liveToolSteps, setLiveToolSteps] = useState<Array<{ toolName: string; summary: string; status: 'running' | 'done' }>>([])
+  const [liveStreamText, setLiveStreamText] = useState('')
+  const activeRequestIdRef = useRef('')
   const [errorMsg, setErrorMsg] = useState('')
   const [showSlashMenu, setShowSlashMenu] = useState(false)
   const [newMemoryInput, setNewMemoryInput] = useState('')
@@ -108,7 +116,12 @@ export default function AIChatPage() {
           window.electronAPI.aiChat.listAssistants(),
           window.electronAPI.chat.getSessions()
         ])
-        setAiStatus({ configured: statusRes.configured, model: statusRes.model })
+        setAiStatus({
+          configured: statusRes.configured,
+          model: statusRes.model,
+          selectedModels: statusRes.selectedModels || (statusRes.model ? [statusRes.model] : [])
+        })
+        setSelectedModel(statusRes.model || '')
         setAssistants(assistantList || [])
 
         if (sessRes.success && Array.isArray(sessRes.sessions)) {
@@ -174,28 +187,69 @@ export default function AIChatPage() {
   }, [sessions, sessionFilter, searchText])
 
   useEffect(() => {
+    const off = window.electronAPI.aiChat.onStream((ev) => {
+      if (!activeRequestIdRef.current || ev.requestId !== activeRequestIdRef.current) return
+      if (ev.type === 'status' && ev.text) {
+        setLiveStatusText(ev.text)
+      } else if (ev.type === 'round') {
+        setLiveRoundText(`第 ${ev.round || 1}/${ev.maxRounds || 20} 轮分析`)
+      } else if (ev.type === 'tool_start') {
+        setLiveStatusText(ev.summary || `正在调用 ${ev.toolName}...`)
+        setLiveToolSteps((prev) => [
+          ...prev,
+          { toolName: ev.toolName || '', summary: ev.summary || `正在调用 ${ev.toolName}...`, status: 'running' }
+        ])
+      } else if (ev.type === 'tool_done') {
+        setLiveToolSteps((prev) => {
+          const next = [...prev]
+          for (let i = next.length - 1; i >= 0; i--) {
+            if (next[i].toolName === ev.toolName && next[i].status === 'running') {
+              next[i] = { ...next[i], summary: ev.summary || next[i].summary, status: 'done' }
+              return next
+            }
+          }
+          return [...next, { toolName: ev.toolName || '', summary: ev.summary || '', status: 'done' }]
+        })
+      } else if (ev.type === 'delta' && ev.text) {
+        setLiveStatusText('正在流式生成分析报告...')
+        setLiveStreamText((prev) => prev + ev.text)
+      }
+    })
+    return () => { off?.() }
+  }, [])
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [activeThread?.messages.length, sending])
+  }, [activeThread?.messages.length, sending, liveToolSteps.length, liveStreamText])
 
   const handleSend = async (overridePrompt?: string) => {
     const prompt = String(overridePrompt ?? inputValue).trim()
     if (!prompt || !selectedSession || sending) return
 
+    const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    activeRequestIdRef.current = reqId
     setErrorMsg('')
     if (!overridePrompt) setInputValue('')
     setShowSlashMenu(false)
     setSending(true)
+    setPendingUserPrompt(prompt)
+    setLiveStatusText('正在初始化深度分析...')
+    setLiveRoundText('')
+    setLiveToolSteps([])
+    setLiveStreamText('')
 
     try {
       const res = await window.electronAPI.aiChat.sendMessage({
+        requestId: reqId,
         sessionId: selectedSession.username,
         sessionName: selectedSession.nickName,
         assistantId: selectedAssistantId,
         threadId: activeThreadId || undefined,
-        prompt
+        prompt,
+        model: selectedModel || undefined
       })
       if (res.success && res.thread) {
-        await loadSessionContext(selectedSession.username)
+        await loadSessionContext(selectedSession.username, true)
         setActiveThreadId(res.thread.id)
       } else {
         setErrorMsg(res.error || '发送失败')
@@ -203,7 +257,13 @@ export default function AIChatPage() {
     } catch (e) {
       setErrorMsg(String(e))
     } finally {
+      activeRequestIdRef.current = ''
       setSending(false)
+      setPendingUserPrompt('')
+      setLiveStatusText('')
+      setLiveRoundText('')
+      setLiveToolSteps([])
+      setLiveStreamText('')
     }
   }
 
@@ -361,20 +421,47 @@ export default function AIChatPage() {
             </div>
           </div>
           <div className="topbar-right">
-            <span
-              className={`model-pill ${aiStatus.configured ? '' : 'warn'}`}
-              onClick={() => navigate('/settings')}
-              title="前往设置配置 AI 模型"
-            >
-              {aiStatus.configured ? `模型: ${aiStatus.model}` : '未配置 AI 模型（点击设置）'}
-            </span>
+            {aiStatus.configured ? (
+              <select
+                value={selectedModel || aiStatus.model}
+                onChange={async (e) => {
+                  const val = e.target.value
+                  setSelectedModel(val)
+                  await window.electronAPI.config.set('aiModelFeatureAiChat', val)
+                }}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  background: 'rgba(255,255,255,0.04)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-color, rgba(255,255,255,0.14))',
+                  cursor: 'pointer'
+                }}
+                title="切换当前 AI 对话模型（可在设置中自动获取并多选模型）"
+              >
+                {Array.from(new Set([selectedModel, aiStatus.model, ...aiStatus.selectedModels].filter(Boolean))).map((m) => (
+                  <option key={m} value={m} style={{ background: '#18181b', color: '#fff' }}>
+                    模型: {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span
+                className="model-pill warn"
+                onClick={() => navigate('/settings')}
+                title="前往设置配置 AI 模型"
+              >
+                未配置 AI 模型（点击设置）
+              </span>
+            )}
           </div>
         </div>
 
         {activeTab === 'chat' ? (
           <>
             <div className="ai-chat-messages-area">
-              {(!activeThread || activeThread.messages.length === 0) ? (
+              {(!activeThread || activeThread.messages.length === 0) && !sending ? (
                 <div className="ai-chat-welcome">
                   <img
                     src="./logo.png"
@@ -411,7 +498,7 @@ export default function AIChatPage() {
                   </div>
                 </div>
               ) : (
-                activeThread.messages.map((m) => (
+                (activeThread?.messages || []).map((m) => (
                   <div key={m.id} className={`ai-msg-row ${m.role}`}>
                     {m.role === 'assistant' && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -440,10 +527,50 @@ export default function AIChatPage() {
                 ))
               )}
 
+              {sending && pendingUserPrompt && (
+                <div className="ai-msg-row user">
+                  <div className="ai-msg-bubble">{pendingUserPrompt}</div>
+                </div>
+              )}
+
               {sending && (
                 <div className="ai-msg-row assistant">
-                  <div className="ai-msg-bubble" style={{ opacity: 0.75 }}>
-                    正在检索本地聊天记录并分析中...
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
+                    <img src="./logo.png" alt="WeFlow" style={{ width: 18, height: 18, borderRadius: 5 }} />
+                    <span>WeFlow · {currentAssistant?.name || 'AI 助手'}</span>
+                    {liveRoundText && (
+                      <span style={{ color: '#fb7185', fontWeight: 600 }}>· {liveRoundText}</span>
+                    )}
+                    {liveStatusText && (
+                      <span style={{ opacity: 0.85 }}>· {liveStatusText}</span>
+                    )}
+                  </div>
+
+                  {liveToolSteps.length > 0 && (
+                    <div className="tool-steps">
+                      {liveToolSteps.map((step, idx) => (
+                        <span
+                          key={idx}
+                          className="tool-chip"
+                          style={{
+                            borderColor: step.status === 'running' ? 'rgba(244,63,94,0.55)' : undefined,
+                            color: step.status === 'running' ? '#fb7185' : undefined
+                          }}
+                        >
+                          <Wrench size={10} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                          {step.status === 'running' ? '⏳ ' : '✓ '}
+                          {step.summary}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="ai-msg-bubble">
+                    {liveStreamText ? (
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{liveStreamText}</ReactMarkdown>
+                    ) : (
+                      <span style={{ opacity: 0.72 }}>{liveStatusText || '正在检索本地聊天记录并分析中...'}</span>
+                    )}
                   </div>
                 </div>
               )}

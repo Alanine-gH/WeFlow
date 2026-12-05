@@ -1747,7 +1747,8 @@ export interface ElectronAPI {
     }) => Promise<{ success: boolean; message: string; generated: number; skipped: number; records: GroupSummaryRecordSummary[] }>
   }
   aiChat: {
-    getStatus: () => Promise<{ configured: boolean; model: string; apiBaseUrl: string }>
+    getStatus: () => Promise<{ configured: boolean; model: string; apiBaseUrl: string; selectedModels: string[] }>
+    fetchModels: (baseUrl?: string, apiKey?: string) => Promise<{ success: boolean; models?: string[]; error?: string }>
     listAssistants: () => Promise<Array<{
       id: string
       name: string
@@ -1818,12 +1819,24 @@ export interface ElectronAPI {
     }>
     deleteMemory: (memoryId: string) => Promise<boolean>
     sendMessage: (payload: {
+      requestId?: string
       sessionId: string
       sessionName: string
       assistantId: string
       threadId?: string
       prompt: string
+      model?: string
     }) => Promise<{ success: boolean; thread?: any; error?: string }>
+    onStream: (callback: (event: {
+      requestId: string
+      type: 'status' | 'round' | 'tool_start' | 'tool_done' | 'delta' | 'done' | 'error'
+      text?: string
+      round?: number
+      maxRounds?: number
+      toolName?: string
+      summary?: string
+      error?: string
+    }) => void) => () => void
   }
 }
 

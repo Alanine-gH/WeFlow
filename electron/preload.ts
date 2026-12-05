@@ -680,6 +680,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   aiChat: {
     getStatus: () => ipcRenderer.invoke('aiChat:getStatus'),
+    fetchModels: (baseUrl?: string, apiKey?: string) => ipcRenderer.invoke('aiChat:fetchModels', baseUrl, apiKey),
     listAssistants: () => ipcRenderer.invoke('aiChat:listAssistants'),
     saveCustomAssistant: (assistant: any) => ipcRenderer.invoke('aiChat:saveCustomAssistant', assistant),
     deleteCustomAssistant: (id: string) => ipcRenderer.invoke('aiChat:deleteCustomAssistant', id),
@@ -690,11 +691,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     updateMemory: (memoryId: string, content: string) => ipcRenderer.invoke('aiChat:updateMemory', memoryId, content),
     deleteMemory: (memoryId: string) => ipcRenderer.invoke('aiChat:deleteMemory', memoryId),
     sendMessage: (payload: {
+      requestId?: string
       sessionId: string
       sessionName: string
       assistantId: string
       threadId?: string
       prompt: string
-    }) => ipcRenderer.invoke('aiChat:sendMessage', payload)
+      model?: string
+    }) => ipcRenderer.invoke('aiChat:sendMessage', payload),
+    onStream: (callback: (payload: any) => void) => {
+      const listener = (_: any, data: any) => callback(data)
+      ipcRenderer.on('aiChat:stream', listener)
+      return () => ipcRenderer.removeListener('aiChat:stream', listener)
+    }
   }
 })

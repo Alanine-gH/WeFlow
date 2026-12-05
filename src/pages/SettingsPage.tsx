@@ -302,6 +302,15 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
   const [aiModelApiKey, setAiModelApiKey] = useState('')
   const [aiModelApiModel, setAiModelApiModel] = useState('gpt-4o-mini')
   const [aiModelApiMaxTokens, setAiModelApiMaxTokens] = useState(1024)
+  const [fetchedAiModels, setFetchedAiModels] = useState<string[]>([])
+  const [selectedAiModels, setSelectedAiModels] = useState<string[]>([])
+  const [isFetchingAiModels, setIsFetchingAiModels] = useState(false)
+  const [fetchModelsMsg, setFetchModelsMsg] = useState('')
+  const [aiModelFeatureInsight, setAiModelFeatureInsight] = useState('')
+  const [aiModelFeatureFootprint, setAiModelFeatureFootprint] = useState('')
+  const [aiModelFeatureGroupSummary, setAiModelFeatureGroupSummary] = useState('')
+  const [aiModelFeatureMessageAnalysis, setAiModelFeatureMessageAnalysis] = useState('')
+  const [aiModelFeatureAiChat, setAiModelFeatureAiChat] = useState('')
   const [aiInsightSilenceDays, setAiInsightSilenceDays] = useState(3)
   const [aiInsightAllowContext, setAiInsightAllowContext] = useState(false)
   const [aiInsightAllowMomentsContext, setAiInsightAllowMomentsContext] = useState(false)
@@ -620,6 +629,30 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
       setAiModelApiKey(savedAiModelApiKey)
       setAiModelApiModel(savedAiModelApiModel)
       setAiModelApiMaxTokens(savedAiModelApiMaxTokens)
+      try {
+        const [
+          rawSel,
+          fInsight,
+          fFootprint,
+          fGroup,
+          fMsg,
+          fChat
+        ] = await Promise.all([
+          window.electronAPI.config.get('aiModelSelectedModels'),
+          window.electronAPI.config.get('aiModelFeatureInsight'),
+          window.electronAPI.config.get('aiModelFeatureFootprint'),
+          window.electronAPI.config.get('aiModelFeatureGroupSummary'),
+          window.electronAPI.config.get('aiModelFeatureMessageAnalysis'),
+          window.electronAPI.config.get('aiModelFeatureAiChat')
+        ])
+        const selArr = Array.isArray(rawSel) ? rawSel.map((x: any) => String(x || '').trim()).filter(Boolean) : []
+        setSelectedAiModels(selArr.length > 0 ? selArr : (savedAiModelApiModel ? [savedAiModelApiModel] : []))
+        setAiModelFeatureInsight(String(fInsight || ''))
+        setAiModelFeatureFootprint(String(fFootprint || ''))
+        setAiModelFeatureGroupSummary(String(fGroup || ''))
+        setAiModelFeatureMessageAnalysis(String(fMsg || ''))
+        setAiModelFeatureAiChat(String(fChat || ''))
+      } catch { }
       setAiInsightSilenceDays(savedAiInsightSilenceDays)
       setAiInsightAllowContext(savedAiInsightAllowContext)
       setAiInsightAllowMomentsContext(savedAiInsightAllowMomentsContext)
@@ -3054,24 +3087,118 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
       </div>
 
       <div className="form-group">
-        <label>通用模型名称</label>
+        <label>通用模型名称与可用模型池</label>
         <span className="form-hint">
-          填写你的 API 提供商支持的模型名，将同时用于见解和足迹模块。
-          <br />
-          常用示例：<code>gpt-4o-mini</code>、<code>gpt-4o</code>、<code>deepseek-chat</code>、<code>claude-3-5-haiku-20241022</code>
+          填写默认模型，或点击「自动获取模型」拉取服务商支持的模型列表并多选常用模型；勾选后的模型将出现在所有 AI 功能的下拉菜单中。
         </span>
-        <input
-          type="text"
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            className="field-input"
+            value={aiModelApiModel}
+            placeholder="gpt-4o-mini"
+            onChange={(e) => {
+              const val = e.target.value.trim() || 'gpt-4o-mini'
+              setAiModelApiModel(val)
+              scheduleConfigSave('aiModelApiModel', () => configService.setAiModelApiModel(val))
+            }}
+            style={{ width: 260 }}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={isFetchingAiModels}
+            onClick={async () => {
+              setIsFetchingAiModels(true)
+              setFetchModelsMsg('')
+              try {
+                const res = await window.electronAPI.aiChat.fetchModels(aiModelApiBaseUrl, aiModelApiKey)
+                if (res.success && res.models && res.models.length > 0) {
+                  setFetchedAiModels(res.models)
+                  setFetchModelsMsg(`已获取 ${res.models.length} 个模型，点击下方标签可多选加入常用模型池`)
+                } else {
+                  setFetchModelsMsg(`获取失败：${res.error || '未知错误'}`)
+                }
+              } catch (err) {
+                setFetchModelsMsg(`获取异常：${String(err)}`)
+              } finally {
+                setIsFetchingAiModels(false)
+              }
+            }}
+          >
+            {isFetchingAiModels ? '获取中...' : '自动获取模型'}
+          </button>
+        </div>
+
+        {fetchModelsMsg && (
+          <div className="form-hint" style={{ marginTop: 8, color: fetchModelsMsg.startsWith('已获取') ? '#4ade80' : '#f87171' }}>
+            {fetchModelsMsg}
+          </div>
+        )}
+
+        {(fetchedAiModels.length > 0 || selectedAiModels.length > 0) && (
+          <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="form-hint" style={{ margin: 0 }}>
+              已选常用模型（{selectedAiModels.length} 个，点击可勾选/取消，双击设为默认通用模型）：
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 168, overflowY: 'auto', padding: '8px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)' }}>
+              {Array.from(new Set([...selectedAiModels, ...fetchedAiModels])).map((m) => {
+                const isSelected = selectedAiModels.includes(m)
+                const isDefault = aiModelApiModel === m
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={async () => {
+                      const next = isSelected
+                        ? selectedAiModels.filter((item) => item !== m)
+                        : [...selectedAiModels, m]
+                      setSelectedAiModels(next)
+                      await window.electronAPI.config.set('aiModelSelectedModels', next)
+                    }}
+                    onDoubleClick={() => {
+                      setAiModelApiModel(m)
+                      scheduleConfigSave('aiModelApiModel', () => configService.setAiModelApiModel(m))
+                      showMessage(`已将「${m}」设为默认通用模型`, true)
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      fontSize: 12,
+                      cursor: 'pointer',
+                      border: `1px solid ${isSelected ? 'rgba(7,193,96,0.65)' : 'rgba(255,255,255,0.14)'}`,
+                      background: isSelected ? 'rgba(7,193,96,0.16)' : 'transparent',
+                      color: isSelected ? '#4ade80' : 'var(--text-secondary)'
+                    }}
+                    title="单击勾选/取消，双击设为默认通用模型"
+                  >
+                    {isSelected ? '✓ ' : '+ '}{m}{isDefault ? ' (默认)' : ''}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="form-group">
+        <label>AI 对话默认模型</label>
+        <span className="form-hint">指定「AI 对话」工作台默认使用的模型，留空则跟随通用模型。</span>
+        <select
           className="field-input"
-          value={aiModelApiModel}
-          placeholder="gpt-4o-mini"
-          onChange={(e) => {
-            const val = e.target.value.trim() || 'gpt-4o-mini'
-            setAiModelApiModel(val)
-            scheduleConfigSave('aiModelApiModel', () => configService.setAiModelApiModel(val))
+          style={{ width: 280 }}
+          value={aiModelFeatureAiChat}
+          onChange={async (e) => {
+            const val = e.target.value
+            setAiModelFeatureAiChat(val)
+            await window.electronAPI.config.set('aiModelFeatureAiChat', val)
           }}
-          style={{ width: 260 }}
-        />
+        >
+          <option value="">跟随通用模型（{aiModelApiModel}）</option>
+          {Array.from(new Set([aiModelApiModel, ...selectedAiModels, ...fetchedAiModels].filter(Boolean))).map((m) => (
+            <option key={m} value={m}>{m}</option>
+          ))}
+        </select>
       </div>
 
       <div className="form-group">
@@ -3392,8 +3519,40 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
       icon: <i className="profile-status-dot" aria-hidden="true" />
     }
   }
+  const renderFeatureModelDropdown = (
+    label: string,
+    hint: string,
+    value: string,
+    configKey: string,
+    setter: (v: string) => void
+  ) => {
+    const modelOptions = Array.from(new Set([aiModelApiModel, ...selectedAiModels, ...fetchedAiModels].filter(Boolean)))
+    return (
+      <div className="form-group">
+        <label>{label}</label>
+        <span className="form-hint">{hint}</span>
+        <select
+          className="field-input"
+          style={{ width: 280 }}
+          value={value}
+          onChange={async (e) => {
+            const val = e.target.value
+            setter(val)
+            await window.electronAPI.config.set(configKey, val)
+          }}
+        >
+          <option value="">跟随通用模型（{aiModelApiModel}）</option>
+          {modelOptions.map((m) => (
+            <option key={m} value={m}>{m}</option>
+          ))}
+        </select>
+      </div>
+    )
+  }
+
   const renderInsightTab = () => (
     <div className="tab-content">
+      {renderFeatureModelDropdown('AI 见解专属模型', '选择「AI 见解」使用的模型，留空则跟随通用模型。', aiModelFeatureInsight, 'aiModelFeatureInsight', setAiModelFeatureInsight)}
       {/* 总开关 */}
       <div className="form-group">
         <label>AI 见解</label>
@@ -4147,6 +4306,7 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
         const displayValue = aiFootprintSystemPrompt || DEFAULT_FOOTPRINT_PROMPT
         return (
           <>
+            {renderFeatureModelDropdown('AI 足迹专属模型', '选择「AI 足迹总结」使用的模型，留空则跟随通用模型。', aiModelFeatureFootprint, 'aiModelFeatureFootprint', setAiModelFeatureFootprint)}
             <div className="form-group">
               <label>AI 足迹总结</label>
               <span className="form-hint">
@@ -4239,6 +4399,7 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
 
     return (
       <div className="tab-content">
+        {renderFeatureModelDropdown('群聊总结专属模型', '选择「AI 群聊总结」使用的模型，留空则跟随通用模型。', aiModelFeatureGroupSummary, 'aiModelFeatureGroupSummary', setAiModelFeatureGroupSummary)}
         <div className="form-group">
           <label>AI 群聊总结</label>
           <span className="form-hint">
@@ -4441,6 +4602,7 @@ JSON 输出格式：
         const displayValue = aiMessageInsightSystemPrompt || DEFAULT_MESSAGE_INSIGHT_PROMPT
         return (
           <>
+            {renderFeatureModelDropdown('消息解析专属模型', '选择「消息深度解析」使用的模型，留空则跟随通用模型。', aiModelFeatureMessageAnalysis, 'aiModelFeatureMessageAnalysis', setAiModelFeatureMessageAnalysis)}
             <div className="form-group">
               <label>消息深度解析</label>
               <span className="form-hint">

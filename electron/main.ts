@@ -3918,6 +3918,7 @@ function registerIpcHandlers() {
 
   // ChatLab 风格 AI 对话分析与记忆管理
   ipcMain.handle('aiChat:getStatus', () => aiChatService.getStatus())
+  ipcMain.handle('aiChat:fetchModels', (_, baseUrl?: string, apiKey?: string) => aiChatService.fetchAvailableModels(baseUrl, apiKey))
   ipcMain.handle('aiChat:listAssistants', () => aiChatService.listAssistants())
   ipcMain.handle('aiChat:saveCustomAssistant', (_, assistant) => aiChatService.saveCustomAssistant(assistant))
   ipcMain.handle('aiChat:deleteCustomAssistant', (_, id: string) => aiChatService.deleteCustomAssistant(id))
@@ -3927,7 +3928,13 @@ function registerIpcHandlers() {
   ipcMain.handle('aiChat:addMemory', (_, sessionId: string, content: string, scope?: 'session' | 'global') => aiChatService.addMemory(sessionId, content, 'manual', scope || 'session'))
   ipcMain.handle('aiChat:updateMemory', (_, memoryId: string, content: string) => aiChatService.updateMemory(memoryId, content))
   ipcMain.handle('aiChat:deleteMemory', (_, memoryId: string) => aiChatService.deleteMemory(memoryId))
-  ipcMain.handle('aiChat:sendMessage', (_, payload) => aiChatService.sendMessage(payload))
+  ipcMain.handle('aiChat:sendMessage', (event, payload) =>
+    aiChatService.sendMessage(payload, (streamEvent) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('aiChat:stream', streamEvent)
+      }
+    })
+  )
 
   // 缓存管理
   ipcMain.handle('cache:clearAnalytics', async () => {

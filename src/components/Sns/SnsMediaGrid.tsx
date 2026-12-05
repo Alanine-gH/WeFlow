@@ -93,6 +93,28 @@ const MediaItem = ({ media, postType, onPreview, onMediaDeleted }: { media: SnsM
     const [liveVideoPath, setLiveVideoPath] = useState<string>('')
     const [isDecrypting, setIsDecrypting] = useState(false)
     const [isGeneratingCover, setIsGeneratingCover] = useState(false)
+    const [isInView, setIsInView] = useState(false)
+    const itemContainerRef = useRef<HTMLDivElement>(null)
+
+    React.useEffect(() => {
+        const el = itemContainerRef.current
+        if (!el || isInView) return
+        if (typeof IntersectionObserver === 'undefined') {
+            setIsInView(true)
+            return
+        }
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setIsInView(true)
+                    observer.disconnect()
+                }
+            },
+            { rootMargin: '220px 0px' }
+        )
+        observer.observe(el)
+        return () => observer.disconnect()
+    }, [isInView])
 
     const isVideo = isSnsVideoUrl(media.url)
     const isLive = !!media.livePhoto
@@ -130,8 +152,9 @@ const MediaItem = ({ media, postType, onPreview, onMediaDeleted }: { media: SnsM
         setRetryKey(k => k + 1)
     }
 
-    // Simple effect to load image/decrypt
+    // Simple effect to load image/decrypt (only when scrolled near viewport)
     React.useEffect(() => {
+        if (!isInView) return
         let cancelled = false
         setLoading(true)
         setError(false)
@@ -172,11 +195,20 @@ const MediaItem = ({ media, postType, onPreview, onMediaDeleted }: { media: SnsM
                     }
                     setLoading(false)
                 } else {
-                    // Video logic: Decrypt -> Extract Frame
-                    setIsGeneratingCover(true)
+                    // Video logic: 优先解密轻量封面缩略图，避免列表滚动时自动下载解密整段大视频导致卡顿
+                    if (media.thumb && !isSnsVideoUrl(media.thumb)) {
+                        const thumbRes = await window.electronAPI.sns.proxyImage({
+                            url: media.thumb,
+                            key: skipDecrypt ? undefined : media.key
+                        })
+                        if (!cancelled && thumbRes.success && thumbRes.dataUrl) {
+                            setThumbSrc(thumbRes.dataUrl)
+                            setLoading(false)
+                            return
+                        }
+                    }
 
-                    // First check if we already have it decryptable? 
-                    // Usually we need to call proxyImage with the video URL to decrypt it to cache
+                    setIsGeneratingCover(true)
                     const result = await window.electronAPI.sns.proxyImage({
                         url: media.url,
                         key: skipDecrypt ? undefined : media.key
@@ -193,7 +225,6 @@ const MediaItem = ({ media, postType, onPreview, onMediaDeleted }: { media: SnsM
                             if (!cancelled) setThumbSrc(coverDataUrl)
                         } catch (err) {
                             console.error('Frame extraction failed', err)
-                            // 封面提取失败，用视频路径作为 fallback，让 <video> 标签显示
                             if (!cancelled) setThumbSrc(localPath)
                         }
                     } else {
@@ -219,7 +250,7 @@ const MediaItem = ({ media, postType, onPreview, onMediaDeleted }: { media: SnsM
 
         load()
         return () => { cancelled = true }
-    }, [media, isVideo, isLive, targetUrl, retryKey])
+    }, [media, isVideo, isLive, targetUrl, retryKey, isInView])
 
     const handlePreview = async (e: React.MouseEvent) => {
         e.stopPropagation()
@@ -320,6 +351,7 @@ const MediaItem = ({ media, postType, onPreview, onMediaDeleted }: { media: SnsM
 
     return (
         <div
+            ref={itemContainerRef}
             className={`sns-media-item ${isDecrypting ? 'decrypting' : ''}`}
             onClick={handlePreview}
         >

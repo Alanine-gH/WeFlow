@@ -21,6 +21,18 @@ export interface AIChatAssistant {
 export interface AIChatToolStep {
   toolName: string
   summary: string
+  status?: 'running' | 'done'
+}
+
+export interface AIChatStreamEvent {
+  requestId: string
+  type: 'status' | 'round' | 'tool_start' | 'tool_done' | 'delta' | 'done' | 'error'
+  text?: string
+  round?: number
+  maxRounds?: number
+  toolName?: string
+  summary?: string
+  error?: string
 }
 
 export interface AIChatMessage {
@@ -260,13 +272,107 @@ class AIChatService {
     return { apiBaseUrl, apiKey, model, maxTokens }
   }
 
-  getStatus(): { configured: boolean; model: string; apiBaseUrl: string } {
+  getStatus(): { configured: boolean; model: string; apiBaseUrl: string; selectedModels: string[] } {
     const { apiBaseUrl, apiKey, model } = this.getAiConfig()
+    const rawSelected = this.config.get('aiModelSelectedModels')
+    const selectedModels = Array.isArray(rawSelected)
+      ? rawSelected.map((m: any) => String(m || '').trim()).filter(Boolean)
+      : []
+    const preferredChatModel = String(this.config.get('aiModelFeatureAiChat') || '').trim()
     return {
       configured: Boolean(apiBaseUrl && apiKey),
-      model,
-      apiBaseUrl
+      model: preferredChatModel || model,
+      apiBaseUrl,
+      selectedModels: selectedModels.length > 0 ? selectedModels : (model ? [model] : [])
     }
+  }
+
+  async fetchAvailableModels(
+    overrideBaseUrl?: string,
+    overrideApiKey?: string
+  ): Promise<{ success: boolean; models?: string[]; error?: string }> {
+    const cfg = this.getAiConfig()
+    const baseUrl = String(overrideBaseUrl ?? cfg.apiBaseUrl ?? '').trim().replace(/\/+$/, '')
+    const apiKey = String(overrideApiKey ?? cfg.apiKey ?? '').trim()
+    if (!baseUrl) {
+      return { success: false, error: '请先填写通用 API 地址' }
+    }
+
+    const candidateUrls = baseUrl.endsWith('/v1')
+      ? [`${baseUrl}/models`]
+      : [`${baseUrl}/v1/models`, `${baseUrl}/models`]
+
+    const fetchOnce = (targetUrl: string): Promise<{ ok: boolean; status: number; body: string; error?: string }> =>
+      new Promise((resolve) => {
+        try {
+          const urlObj = new URL(targetUrl)
+          const isHttps = urlObj.protocol === 'https:'
+          const client = isHttps ? https : http
+          const headers: Record<string, string> = {
+            'Accept': 'application/json',
+            'User-Agent': `WeFlow/${app.getVersion() || '5.0.0'}`,
+            'X-Title': 'WeFlow',
+            'HTTP-Referer': 'https://github.com/Alanine-gH/WeFlow'
+          }
+          if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
+          const req = client.request(
+            {
+              hostname: urlObj.hostname,
+              port: urlObj.port || (isHttps ? 443 : 80),
+              path: urlObj.pathname + urlObj.search,
+              method: 'GET',
+              headers
+            },
+            (res) => {
+              const chunks: Buffer[] = []
+              res.on('data', (c: Buffer) => chunks.push(c))
+              res.on('end', () => {
+                const body = Buffer.concat(chunks).toString('utf8')
+                const status = Number(res.statusCode || 0)
+                resolve({ ok: status >= 200 && status < 300, status, body })
+              })
+            }
+          )
+          req.on('error', (err) => resolve({ ok: false, status: 0, body: '', error: err.message }))
+          req.setTimeout(15000, () => {
+            req.destroy()
+            resolve({ ok: false, status: 0, body: '', error: '请求超时（15s）' })
+          })
+          req.end()
+        } catch (e: any) {
+          resolve({ ok: false, status: 0, body: '', error: e.message })
+        }
+      })
+
+    let lastErr = '未获取到模型列表'
+    for (const url of candidateUrls) {
+      const res = await fetchOnce(url)
+      if (!res.ok) {
+        lastErr = res.error || `HTTP ${res.status}: ${res.body.slice(0, 140)}`
+        continue
+      }
+      try {
+        const parsed = JSON.parse(res.body)
+        const rawList = Array.isArray(parsed?.data)
+          ? parsed.data
+          : (Array.isArray(parsed?.models) ? parsed.models : (Array.isArray(parsed) ? parsed : []))
+        const ids = Array.from(
+          new Set(
+            rawList
+              .map((item: any) => (typeof item === 'string' ? item : String(item?.id || item?.name || '')))
+              .map((s: string) => s.trim())
+              .filter(Boolean)
+          )
+        ) as string[]
+        if (ids.length > 0) {
+          return { success: true, models: ids }
+        }
+        lastErr = '接口返回了空的模型列表'
+      } catch (e: any) {
+        lastErr = `解析模型列表失败: ${e.message}`
+      }
+    }
+    return { success: false, error: lastErr }
   }
 
   listAssistants(): AIChatAssistant[] {
@@ -390,6 +496,138 @@ class AIChatService {
       return true
     }
     return false
+  }
+
+  private async requestChatCompletionStream(
+    payload: Record<string, any>,
+    onDelta?: (text: string) => void
+  ): Promise<{ content: string; tool_calls: any[] }> {
+    const { apiBaseUrl, apiKey } = this.getAiConfig()
+    const endpoint = buildApiUrl(apiBaseUrl, '/chat/completions')
+    if (!endpoint || !apiKey) {
+      throw new Error('请先在「设置 -> AI 配置」中填写 API 地址和密钥')
+    }
+
+    const urlObj = new URL(endpoint)
+    const isHttps = urlObj.protocol === 'https:'
+    const client = isHttps ? https : http
+    const bodyStr = JSON.stringify({ ...payload, stream: true })
+
+    return new Promise((resolve, reject) => {
+      const req = client.request(
+        {
+          hostname: urlObj.hostname,
+          port: urlObj.port || (isHttps ? 443 : 80),
+          path: urlObj.pathname + urlObj.search,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'text/event-stream, application/json',
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Length': Buffer.byteLength(bodyStr),
+            'User-Agent': `WeFlow/${app.getVersion() || '5.0.0'}`,
+            'X-Title': 'WeFlow',
+            'HTTP-Referer': 'https://github.com/Alanine-gH/WeFlow'
+          }
+        },
+        (res) => {
+          const status = Number(res.statusCode || 0)
+          const contentType = String(res.headers['content-type'] || '').toLowerCase()
+
+          if (status < 200 || status >= 300) {
+            const errChunks: Buffer[] = []
+            res.on('data', (c: Buffer) => errChunks.push(c))
+            res.on('end', () => {
+              const text = Buffer.concat(errChunks).toString('utf8')
+              reject(new Error(`AI 接口请求失败 (HTTP ${status}): ${text.slice(0, 260)}`))
+            })
+            return
+          }
+
+          // 若服务商忽略 stream 直接返回 JSON
+          if (contentType.includes('application/json') && !contentType.includes('text/event-stream')) {
+            const chunks: Buffer[] = []
+            res.on('data', (c: Buffer) => chunks.push(c))
+            res.on('end', () => {
+              try {
+                const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+                const msg = parsed?.choices?.[0]?.message || {}
+                const content = String(msg.content || '')
+                if (content && onDelta) onDelta(content)
+                resolve({
+                  content,
+                  tool_calls: Array.isArray(msg.tool_calls) ? msg.tool_calls : []
+                })
+              } catch (e) {
+                reject(new Error(`AI 响应解析失败: ${String(e)}`))
+              }
+            })
+            return
+          }
+
+          let buffer = ''
+          let contentAcc = ''
+          const toolCallsMap = new Map<number, { id: string; type: string; function: { name: string; arguments: string } }>()
+
+          const processLine = (line: string) => {
+            const trimmed = line.trim()
+            if (!trimmed || !trimmed.startsWith('data:')) return
+            const dataStr = trimmed.slice(5).trim()
+            if (!dataStr || dataStr === '[DONE]') return
+            try {
+              const parsed = JSON.parse(dataStr)
+              const delta = parsed?.choices?.[0]?.delta
+              if (!delta) return
+              if (typeof delta.content === 'string' && delta.content.length > 0) {
+                contentAcc += delta.content
+                onDelta?.(delta.content)
+              }
+              if (Array.isArray(delta.tool_calls)) {
+                for (const tc of delta.tool_calls) {
+                  const idx = Number(tc.index ?? 0)
+                  let entry = toolCallsMap.get(idx)
+                  if (!entry) {
+                    entry = {
+                      id: String(tc.id || `call_${idx}_${Date.now()}`),
+                      type: String(tc.type || 'function'),
+                      function: { name: '', arguments: '' }
+                    }
+                    toolCallsMap.set(idx, entry)
+                  }
+                  if (tc.id) entry.id = String(tc.id)
+                  if (tc.function?.name) entry.function.name += String(tc.function.name)
+                  if (tc.function?.arguments) entry.function.arguments += String(tc.function.arguments)
+                }
+              }
+            } catch { }
+          }
+
+          res.on('data', (chunk: Buffer) => {
+            buffer += chunk.toString('utf8')
+            const lines = buffer.split(/\r?\n/)
+            buffer = lines.pop() || ''
+            for (const line of lines) processLine(line)
+          })
+
+          res.on('end', () => {
+            if (buffer.trim()) processLine(buffer)
+            const toolCalls = Array.from(toolCallsMap.entries())
+              .sort((a, b) => a[0] - b[0])
+              .map(([, val]) => val)
+            resolve({ content: contentAcc, tool_calls: toolCalls })
+          })
+
+          res.on('error', (err) => reject(err))
+        }
+      )
+      req.on('error', (err) => reject(err))
+      req.setTimeout(180000, () => {
+        req.destroy()
+        reject(new Error('AI 请求超时（180s）'))
+      })
+      req.write(bodyStr)
+      req.end()
+    })
   }
 
   private async requestChatCompletion(payload: Record<string, any>): Promise<any> {
@@ -939,15 +1177,27 @@ class AIChatService {
     return { output: `未知工具：${toolName}`, summary: `调用 ${toolName}` }
   }
 
-  async sendMessage(params: {
-    sessionId: string
-    sessionName: string
-    assistantId: string
-    threadId?: string
-    prompt: string
-  }): Promise<{ success: boolean; thread?: AIChatThread; error?: string }> {
+  async sendMessage(
+    params: {
+      requestId?: string
+      sessionId: string
+      sessionName: string
+      assistantId: string
+      threadId?: string
+      prompt: string
+      model?: string
+    },
+    onStream?: (event: AIChatStreamEvent) => void
+  ): Promise<{ success: boolean; thread?: AIChatThread; error?: string }> {
+    const requestId = params.requestId || `req_${Date.now()}`
+    const emit = (ev: Omit<AIChatStreamEvent, 'requestId'>) => {
+      onStream?.({ requestId, ...ev })
+    }
+
     try {
-      const { model, maxTokens } = this.getAiConfig()
+      const cfg = this.getAiConfig()
+      const preferredModel = String(params.model || this.config.get('aiModelFeatureAiChat') || cfg.model).trim() || cfg.model
+      const maxTokens = cfg.maxTokens
       const status = this.getStatus()
       if (!status.configured) {
         return { success: false, error: '尚未配置 AI 模型，请先前往「设置 -> AI 配置」填写 API 地址与密钥。' }
@@ -986,6 +1236,8 @@ class AIChatService {
       thread.updatedAt = now
       this.saveStore()
 
+      emit({ type: 'status', text: '正在加载会话数据快照与长期记忆...' })
+
       // 启动数据快照（对齐 ChatLab DataSnapshot）
       const countRes = await wcdbService.getMessageCount(params.sessionId)
       const totalMsgs = countRes.success ? (countRes.count || 0) : 0
@@ -1012,10 +1264,22 @@ class AIChatService {
 
       const toolSteps: AIChatToolStep[] = []
       const tools = this.getToolDefinitions()
+      const toolLabelMap: Record<string, string> = {
+        get_chat_overview: '获取会话总体概览',
+        get_daily_activity_trend: '分析按日消息趋势与低谷期',
+        get_recent_messages: '读取最近聊天记录',
+        deep_search_messages: '全历史深度关键词扫描',
+        get_message_context: '调取关键时间点上下文现场',
+        get_messages_by_time_range: '拉取指定日期区间对话',
+        response_time_analysis: '计算双方回复速度中位数',
+        unanswered_messages: '检测未回复与长时间中断片段',
+        get_time_stats: '统计 24 小时活跃时段分布',
+        memory_write: '沉淀长期记忆'
+      }
       let finalReply = ''
 
       for (let round = 0; round < DEFAULT_MAX_TOOL_ROUNDS; round++) {
-        // 最后一轮强制收敛出完整总结
+        emit({ type: 'round', round: round + 1, maxRounds: DEFAULT_MAX_TOOL_ROUNDS })
         const isLastRound = round === DEFAULT_MAX_TOOL_ROUNDS - 1
         if (isLastRound) {
           apiMessages.push({
@@ -1024,51 +1288,67 @@ class AIChatService {
           })
         }
 
-        let resp: any
+        let streamed: { content: string; tool_calls: any[] }
         try {
-          resp = await this.requestChatCompletion({
-            model,
-            messages: apiMessages,
-            ...(isLastRound ? {} : { tools, tool_choice: 'auto' }),
-            max_tokens: maxTokens,
-            temperature: 0.7
-          })
+          streamed = await this.requestChatCompletionStream(
+            {
+              model: preferredModel,
+              messages: apiMessages,
+              ...(isLastRound ? {} : { tools, tool_choice: 'auto' }),
+              max_tokens: maxTokens,
+              temperature: 0.7
+            },
+            (chunk) => {
+              emit({ type: 'delta', text: chunk })
+            }
+          )
         } catch (toolErr: any) {
           if (round === 0) {
-            const [overview, recent] = await Promise.all([
-              this.executeTool(params.sessionId, params.sessionName, 'get_chat_overview', {}),
-              this.executeTool(params.sessionId, params.sessionName, 'get_recent_messages', { limit: 80 })
-            ])
-            toolSteps.push({ toolName: 'get_chat_overview', summary: overview.summary })
-            toolSteps.push({ toolName: 'get_recent_messages', summary: recent.summary })
+            emit({ type: 'tool_start', toolName: 'get_chat_overview', summary: '获取会话总体概览...' })
+            const overview = await this.executeTool(params.sessionId, params.sessionName, 'get_chat_overview', {})
+            toolSteps.push({ toolName: 'get_chat_overview', summary: overview.summary, status: 'done' })
+            emit({ type: 'tool_done', toolName: 'get_chat_overview', summary: overview.summary })
+
+            emit({ type: 'tool_start', toolName: 'get_recent_messages', summary: '读取最近 80 条聊天记录...' })
+            const recent = await this.executeTool(params.sessionId, params.sessionName, 'get_recent_messages', { limit: 80 })
+            toolSteps.push({ toolName: 'get_recent_messages', summary: recent.summary, status: 'done' })
+            emit({ type: 'tool_done', toolName: 'get_recent_messages', summary: recent.summary })
+
             apiMessages[0] = {
               role: 'system',
               content: `${systemContent}\n\n## 会话概览\n${overview.output}\n\n## 最近聊天记录\n${recent.output}`
             }
-            resp = await this.requestChatCompletion({
-              model,
-              messages: apiMessages,
-              max_tokens: maxTokens,
-              temperature: 0.7
-            })
+            streamed = await this.requestChatCompletionStream(
+              {
+                model: preferredModel,
+                messages: apiMessages,
+                max_tokens: maxTokens,
+                temperature: 0.7
+              },
+              (chunk) => emit({ type: 'delta', text: chunk })
+            )
           } else {
             throw toolErr
           }
         }
 
-        const choice = resp?.choices?.[0]
-        const message = choice?.message
-        if (!message) {
-          throw new Error('AI 返回内容为空')
-        }
-
-        const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+        const toolCalls = Array.isArray(streamed.tool_calls) ? streamed.tool_calls : []
         if (toolCalls.length === 0) {
-          finalReply = String(message.content || '').trim()
+          finalReply = String(streamed.content || '').trim()
           break
         }
 
-        apiMessages.push(message)
+        // 若模型在发起 tool_calls 前也输出了一小段过渡思考（如 ChatLab 里的阶段汇报），补个换行方便前端继续流式拼接
+        if (streamed.content && streamed.content.trim()) {
+          emit({ type: 'delta', text: '\n\n' })
+        }
+
+        apiMessages.push({
+          role: 'assistant',
+          content: streamed.content || null,
+          tool_calls: toolCalls
+        })
+
         for (const tc of toolCalls) {
           const fnName = String(tc.function?.name || '')
           let parsedArgs: Record<string, any> = {}
@@ -1076,8 +1356,13 @@ class AIChatService {
             parsedArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {}
           } catch { }
 
+          const runningLabel = toolLabelMap[fnName] ? `正在${toolLabelMap[fnName]}...` : `正在调用 ${fnName}...`
+          emit({ type: 'tool_start', toolName: fnName, summary: runningLabel })
+
           const execRes = await this.executeTool(params.sessionId, params.sessionName, fnName, parsedArgs)
-          toolSteps.push({ toolName: fnName, summary: execRes.summary })
+          toolSteps.push({ toolName: fnName, summary: execRes.summary, status: 'done' })
+          emit({ type: 'tool_done', toolName: fnName, summary: execRes.summary })
+
           apiMessages.push({
             role: 'tool',
             tool_call_id: tc.id,
@@ -1101,9 +1386,12 @@ class AIChatService {
       thread.updatedAt = Date.now()
       this.saveStore()
 
+      emit({ type: 'done' })
       return { success: true, thread }
     } catch (e: any) {
-      return { success: false, error: e instanceof Error ? e.message : String(e) }
+      const errText = e instanceof Error ? e.message : String(e)
+      emit({ type: 'error', error: errText })
+      return { success: false, error: errText }
     }
   }
 }

@@ -437,7 +437,8 @@ class GroupSummaryService {
       || ''
     ).trim()
     const model = String(
-      this.config.get('aiModelApiModel')
+      this.config.get('aiModelFeatureGroupSummary')
+      || this.config.get('aiModelApiModel')
       || this.config.get('aiInsightApiModel')
       || 'gpt-4o-mini'
     ).trim() || 'gpt-4o-mini'
