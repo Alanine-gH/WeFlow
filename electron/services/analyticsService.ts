@@ -889,7 +889,7 @@ class AnalyticsService {
         return { success: false, error: sessionRes.error || '获取会话列表失败' }
       }
 
-      const excluded = new Set(await this.getExcludedUsernames())
+      const excluded = new Set(this.getExcludedUsernamesList())
       const selfWxid = conn.cleanedWxid
 
       // 解析自身昵称用于文本 @匹配 兜底
@@ -918,10 +918,12 @@ class AnalyticsService {
       const senderUsernamesToResolve = new Set<string>()
       const sessionIdsToResolve = candidateSessions.map((s: any) => String(s.username))
 
-      const [displayNamesRes, avatarsRes] = await Promise.all([
-        wcdbService.getDisplayNames(sessionIdsToResolve),
-        wcdbService.getAvatarUrls(sessionIdsToResolve)
-      ])
+      const [displayNamesRes, avatarsRes] = sessionIdsToResolve.length > 0
+        ? await Promise.all([
+            wcdbService.getDisplayNames(sessionIdsToResolve),
+            wcdbService.getAvatarUrls(sessionIdsToResolve)
+          ])
+        : [{ success: true, map: {} as Record<string, string> }, { success: true, map: {} as Record<string, string> }]
       const displayNameMap = (displayNamesRes.success && displayNamesRes.map) ? displayNamesRes.map : {}
       const avatarMap = (avatarsRes.success && avatarsRes.map) ? avatarsRes.map : {}
 
