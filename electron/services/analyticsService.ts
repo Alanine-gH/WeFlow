@@ -906,7 +906,7 @@ class AnalyticsService {
         if (sid.startsWith('gh_') || sid === 'weixin' || sid === 'filehelper' || sid === 'fmessage' || sid === 'newsapp' || sid === 'tmessage') {
           return false
         }
-        const lastTs = Number(s.lastTimestamp || s.sortTimestamp || 0)
+        const lastTs = Number(s.lastTimestamp ?? s.last_timestamp ?? s.sortTimestamp ?? s.sort_timestamp ?? 0)
         return lastTs === 0 || lastTs >= startSec
       })
 
@@ -934,7 +934,7 @@ class AnalyticsService {
         if (!msgRes.success || !Array.isArray(msgRes.messages) || msgRes.messages.length === 0) continue
 
         const inRange = msgRes.messages.filter((m: any) => {
-          const ts = Number(m.createTime || 0)
+          const ts = Number(m.create_time ?? m.createTime ?? 0)
           return ts >= startSec && ts <= endSec
         })
         if (inRange.length === 0) continue
@@ -942,27 +942,39 @@ class AnalyticsService {
         totalMessages += inRange.length
         if (isGroup) {
           groupTotalMessages += inRange.length
-          const groupName = displayNameMap[sid] || String(s.nickName || sid)
+          const groupName = displayNameMap[sid] || String(s.nickName || s.nick_name || sid)
+          // 获取本人在该群的群昵称（如未设置则回退全局昵称）
+          const groupMatchNames = [...selfNames]
+          try {
+            const nickRes = await wcdbService.getGroupNicknames(sid)
+            const myGroupNick = nickRes.success && nickRes.nicknames ? nickRes.nicknames[selfWxid] : ''
+            if (myGroupNick && !groupMatchNames.includes(myGroupNick)) {
+              groupMatchNames.push(myGroupNick)
+            }
+          } catch { }
+
           for (const m of inRange) {
-            const isSend = Number(m.isSend) === 1 || String(m.senderUsername || '') === selfWxid
+            const senderUsername = String(m.sender_username ?? m.senderUsername ?? '')
+            const rawIsSend = m.is_send ?? m.computed_is_send ?? m.isSend
+            const isSend = Number(rawIsSend) === 1 || (senderUsername !== '' && senderUsername === selfWxid)
             if (isSend) continue
-            const content = String(m.content || '')
-            const rawSource = String(m.source || '')
-            const hasAtXml = rawSource.includes(`<atuserlist>`) && (
+            const content = String(m.message_content ?? m.parsed_content ?? m.content ?? '')
+            const rawSource = String(m.source ?? m.compress_content ?? '')
+            const hasAtXml = rawSource.includes('<atuserlist>') && (
               rawSource.includes(selfWxid) ||
               rawSource.includes('announcement@all')
             )
             const hasAtAllText = content.includes('@所有人') || content.includes('@全体成员')
-            const hasAtSelfText = selfNames.some((n) => n && content.includes(`@${n}`))
+            const hasAtSelfText = groupMatchNames.some((n) => n && content.includes(`@${n}`))
             if (hasAtXml || hasAtAllText || hasAtSelfText) {
-              const senderUsername = String(m.senderUsername || sid)
-              senderUsernamesToResolve.add(senderUsername)
+              const resolvedSender = senderUsername || sid
+              senderUsernamesToResolve.add(resolvedSender)
               mentions.push({
                 sessionId: sid,
                 groupName,
-                senderUsername,
-                senderName: senderUsername,
-                createTime: Number(m.createTime || 0),
+                senderUsername: resolvedSender,
+                senderName: resolvedSender,
+                createTime: Number(m.create_time ?? m.createTime ?? 0),
                 content: content.replace(/\s+/g, ' ').trim() || '[消息]',
                 isAtAll: hasAtAllText || rawSource.includes('announcement@all')
               })
@@ -974,16 +986,20 @@ class AnalyticsService {
           let receivedCount = 0
           let lastMsg: any = null
           for (const m of inRange) {
-            const isSend = Number(m.isSend) === 1 || String(m.senderUsername || '') === selfWxid
+            const senderUsername = String(m.sender_username ?? m.senderUsername ?? '')
+            const rawIsSend = m.is_send ?? m.computed_is_send ?? m.isSend
+            const isSend = Number(rawIsSend) === 1 || (senderUsername !== '' && senderUsername === selfWxid)
             if (isSend) sentCount++
             else receivedCount++
-            if (!lastMsg || Number(m.createTime || 0) >= Number(lastMsg.createTime || 0)) {
+            const ts = Number(m.create_time ?? m.createTime ?? 0)
+            const lastTs = Number(lastMsg?.create_time ?? lastMsg?.createTime ?? 0)
+            if (!lastMsg || ts >= lastTs) {
               lastMsg = m
             }
           }
           if (receivedCount > 0 || sentCount > 0) {
-            const displayName = displayNameMap[sid] || String(s.nickName || sid)
-            const previewRaw = String(lastMsg?.content || '').replace(/\s+/g, ' ').trim()
+            const displayName = displayNameMap[sid] || String(s.nickName || s.nick_name || sid)
+            const previewRaw = String(lastMsg?.message_content ?? lastMsg?.parsed_content ?? lastMsg?.content ?? '').replace(/\s+/g, ' ').trim()
             const preview = previewRaw.length > 60 ? `${previewRaw.slice(0, 60)}...` : (previewRaw || '[非文本消息]')
             privateContacts.push({
               sessionId: sid,
@@ -992,7 +1008,7 @@ class AnalyticsService {
               sentCount,
               receivedCount,
               replied: sentCount > 0,
-              lastMessageTime: Number(lastMsg?.createTime || 0),
+              lastMessageTime: Number(lastMsg?.create_time ?? lastMsg?.createTime ?? 0),
               lastMessagePreview: preview
             })
           }
