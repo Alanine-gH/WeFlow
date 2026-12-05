@@ -2227,107 +2227,137 @@ window.addEventListener('scroll',function(){document.getElementById('btt').class
             })
         }
 
-        // 图片逻辑 (保持流式处理)
-        return new Promise((resolve) => {
-            try {
-                const https = require('https')
-                const zlib = require('zlib')
-                const urlObj = new URL(url)
+        // 图片逻辑 (支持 HTTP/HTTPS、自动跟随重定向、WASM + 纯 TS Isaac64 双重回退解密)
+        const fetchImageBuffer = (targetUrl: string, redirectLeft = 5): Promise<{ statusCode: number; headers: Record<string, any>; body?: Buffer; error?: string }> => {
+            return new Promise((resolve) => {
+                try {
+                    const httpMod = require('http')
+                    const httpsMod = require('https')
+                    const zlib = require('zlib')
+                    const urlObj = new URL(targetUrl)
+                    const client = urlObj.protocol === 'http:' ? httpMod : httpsMod
 
-                const options = {
-                    hostname: urlObj.hostname,
-                    path: urlObj.pathname + urlObj.search,
-                    method: 'GET',
-                    headers: {
-                        'User-Agent': 'MicroMessenger Client',
-                        'Accept': '*/*',
-                        'Accept-Encoding': 'gzip, deflate, br',
-                        'Accept-Language': 'zh-CN,zh;q=0.9',
-                        'Connection': 'keep-alive'
-                    }
-                }
-
-                const req = https.request(options, (res: any) => {
-                    if (res.statusCode !== 200 && res.statusCode !== 206) {
-                        console.error(`[SnsService] CDN 请求失败: HTTP ${res.statusCode}`)
-                        resolve({ success: false, status: res.statusCode, error: `HTTP ${res.statusCode}` })
-                        return
-                    }
-
-                    const chunks: Buffer[] = []
-                    let stream = res
-
-                    const encoding = res.headers['content-encoding']
-                    if (encoding === 'gzip') stream = res.pipe(zlib.createGunzip())
-                    else if (encoding === 'deflate') stream = res.pipe(zlib.createInflate())
-                    else if (encoding === 'br') stream = res.pipe(zlib.createBrotliDecompress())
-
-                    stream.on('data', (chunk: Buffer) => chunks.push(chunk))
-                    stream.on('end', async () => {
-                        const raw = Buffer.concat(chunks)
-                        const xEnc = String(res.headers['x-enc'] || '').trim()
-
-                        let decoded = raw
-                        const rawMagicMime = detectImageMime(raw, '')
-
-                        // 图片逻辑
-                        const shouldDecrypt = (xEnc === '1' || !!key) && key !== undefined && key !== null && String(key).trim().length > 0
-                        if (shouldDecrypt) {
-                            try {
-                                const keyStr = String(key).trim()
-                                if (/^\d+$/.test(keyStr)) {
-                                    // 使用 WASM 版本的 Isaac64 解密图片
-                                    // 修正逻辑：使用带 reverse 且修正了 8字节对齐偏移的 getKeystream
-                                    const wasmService = WasmService.getInstance()
-                                    const keystream = await wasmService.getKeystream(keyStr, raw.length)
-
-                                    const decrypted = Buffer.allocUnsafe(raw.length)
-                                    for (let i = 0; i < raw.length; i++) {
-                                        decrypted[i] = raw[i] ^ keystream[i]
-                                    }
-
-                                    const decryptedMagicMime = detectImageMime(decrypted, '')
-                                    if (decryptedMagicMime.startsWith('image/')) {
-                                        decoded = decrypted
-                                    } else if (!rawMagicMime.startsWith('image/')) {
-                                        decoded = decrypted
-                                    }
-                                }
-                            } catch (e) {
-                                console.error('[SnsService] TS Decrypt Error:', e)
-                            }
+                    const options = {
+                        hostname: urlObj.hostname,
+                        port: urlObj.port || undefined,
+                        path: urlObj.pathname + urlObj.search,
+                        method: 'GET',
+                        headers: {
+                            'User-Agent': 'MicroMessenger Client',
+                            'Accept': '*/*',
+                            'Accept-Encoding': 'gzip, deflate, br',
+                            'Accept-Language': 'zh-CN,zh;q=0.9',
+                            'Connection': 'keep-alive'
                         }
+                    }
 
-                        const decodedMagicMime = detectImageMime(decoded, '')
-                        if (!decodedMagicMime.startsWith('image/')) {
-                            console.error(`[SnsService] 图片解密失败: 原始mime=${rawMagicMime}, 解密后mime=${decodedMagicMime}, key=${key}`)
-                            resolve({ success: false, error: '图片解密失败：无法识别图片格式' })
+                    const req = client.request(options, (res: any) => {
+                        const status = Number(res.statusCode || 0)
+                        if ((status === 301 || status === 302 || status === 303 || status === 307 || status === 308) && res.headers?.location && redirectLeft > 0) {
+                            const nextUrl = new URL(String(res.headers.location), targetUrl).toString()
+                            res.resume()
+                            resolve(fetchImageBuffer(nextUrl, redirectLeft - 1))
                             return
                         }
 
-                        // 写入磁盘缓存
-                        try {
-                            await writeFile(cachePath, decoded)
-                        } catch (e) {
-                            console.warn(`[SnsService] 写入缓存失败: ${cachePath}`, e)
+                        if (status !== 200 && status !== 206) {
+                            res.resume()
+                            resolve({ statusCode: status, headers: res.headers || {}, error: `HTTP ${status}` })
+                            return
                         }
 
-                        const contentType = detectImageMime(decoded, (res.headers['content-type'] || 'image/jpeg') as string)
-                        resolve({ success: true, data: decoded, contentType, cachePath })
-                    })
-                    stream.on('error', (e: any) => resolve({ success: false, error: e.message }))
-                })
+                        const chunks: Buffer[] = []
+                        let stream = res
+                        const encoding = res.headers['content-encoding']
+                        if (encoding === 'gzip') stream = res.pipe(zlib.createGunzip())
+                        else if (encoding === 'deflate') stream = res.pipe(zlib.createInflate())
+                        else if (encoding === 'br') stream = res.pipe(zlib.createBrotliDecompress())
 
-                req.on('error', (e: any) => resolve({ success: false, error: e.message }))
-                req.setTimeout(15000, () => {
-                    req.destroy()
-                    resolve({ success: false, error: '请求超时' })
-                })
-                req.end()
-            } catch (e: any) {
-                resolve({ success: false, error: e.message })
+                        stream.on('data', (chunk: Buffer) => chunks.push(chunk))
+                        stream.on('end', () => resolve({ statusCode: status, headers: res.headers || {}, body: Buffer.concat(chunks) }))
+                        stream.on('error', (e: any) => resolve({ statusCode: status, headers: res.headers || {}, error: e.message }))
+                    })
+
+                    req.on('error', (e: any) => resolve({ statusCode: 0, headers: {}, error: e.message }))
+                    req.setTimeout(15000, () => {
+                        req.destroy()
+                        resolve({ statusCode: 0, headers: {}, error: '请求超时' })
+                    })
+                    req.end()
+                } catch (e: any) {
+                    resolve({ statusCode: 0, headers: {}, error: e.message })
+                }
+            })
+        }
+
+        const fetched = await fetchImageBuffer(url)
+        if (!fetched.body) {
+            console.error(`[SnsService] CDN 请求失败: ${fetched.error || fetched.statusCode}`)
+            return { success: false, status: fetched.statusCode || undefined, error: fetched.error || `HTTP ${fetched.statusCode}` }
+        }
+
+        const raw = fetched.body
+        const xEnc = String(fetched.headers['x-enc'] || '').trim()
+        let decoded = raw
+        const rawMagicMime = detectImageMime(raw, '')
+
+        const shouldDecrypt = (xEnc === '1' || !!key) && key !== undefined && key !== null && String(key).trim().length > 0
+        if (shouldDecrypt) {
+            const keyStr = String(key).trim()
+            if (/^\d+$/.test(keyStr)) {
+                let decryptedOk = false
+                try {
+                    const wasmService = WasmService.getInstance()
+                    const keystream = await wasmService.getKeystream(keyStr, raw.length)
+                    const decrypted = Buffer.allocUnsafe(raw.length)
+                    for (let i = 0; i < raw.length; i++) {
+                        decrypted[i] = raw[i] ^ keystream[i]
+                    }
+                    if (detectImageMime(decrypted, '').startsWith('image/')) {
+                        decoded = decrypted
+                        decryptedOk = true
+                    }
+                } catch (e) {
+                    console.warn('[SnsService] WASM 图片解密失败，回退纯 TS Isaac64:', e)
+                }
+
+                if (!decryptedOk) {
+                    try {
+                        const isaac = new Isaac64(keyStr)
+                        const tsKeystream = isaac.generateKeystreamBE(raw.length)
+                        const decryptedTs = Buffer.allocUnsafe(raw.length)
+                        for (let i = 0; i < raw.length; i++) {
+                            decryptedTs[i] = raw[i] ^ tsKeystream[i]
+                        }
+                        if (detectImageMime(decryptedTs, '').startsWith('image/')) {
+                            decoded = decryptedTs
+                            decryptedOk = true
+                        }
+                    } catch (e) {
+                        console.error('[SnsService] TS Isaac64 图片解密失败:', e)
+                    }
+                }
+
+                if (!decryptedOk && rawMagicMime.startsWith('image/')) {
+                    decoded = raw
+                }
             }
-        })
+        }
+
+        const decodedMagicMime = detectImageMime(decoded, '')
+        if (!decodedMagicMime.startsWith('image/')) {
+            console.error(`[SnsService] 图片解密失败: 原始mime=${rawMagicMime}, 解密后mime=${decodedMagicMime}, key=${key}`)
+            return { success: false, error: '图片解密失败：无法识别图片格式' }
+        }
+
+        try {
+            await writeFile(cachePath, decoded)
+        } catch (e) {
+            console.warn(`[SnsService] 写入缓存失败: ${cachePath}`, e)
+        }
+
+        const contentType = detectImageMime(decoded, (fetched.headers['content-type'] || 'image/jpeg') as string)
+        return { success: true, data: decoded, contentType, cachePath }
     }
 
     /** 判断 buffer 是否为有效图片头 */

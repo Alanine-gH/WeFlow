@@ -19,6 +19,7 @@ export class WasmService {
     private wasmLoaded = false;
     private initPromise: Promise<void> | null = null;
     private capturedKeystream: Uint8Array | null = null;
+    private keystreamLock: Promise<void> = Promise.resolve();
 
     private constructor() { }
 
@@ -146,19 +147,26 @@ export class WasmService {
     }
 
     public async getRawKeystream(key: string, size: number = 131072): Promise<Buffer> {
-        await this.init();
+        const previous = this.keystreamLock;
+        let releaseLock!: () => void;
+        this.keystreamLock = new Promise<void>((resolve) => {
+            releaseLock = resolve;
+        });
 
-        if (!this.module || !this.module.WxIsaac64) {
-            if (this.module.asm && this.module.asm.WxIsaac64) {
-                this.module.WxIsaac64 = this.module.asm.WxIsaac64;
-            }
-        }
-
-        if (!this.module.WxIsaac64) {
-            throw new Error('[WasmService] WxIsaac64 not found in WASM module');
-        }
-
+        await previous;
         try {
+            await this.init();
+
+            if (!this.module || !this.module.WxIsaac64) {
+                if (this.module.asm && this.module.asm.WxIsaac64) {
+                    this.module.WxIsaac64 = this.module.asm.WxIsaac64;
+                }
+            }
+
+            if (!this.module.WxIsaac64) {
+                throw new Error('[WasmService] WxIsaac64 not found in WASM module');
+            }
+
             this.capturedKeystream = null;
             const isaac = new this.module.WxIsaac64(key);
             isaac.generate(size);
@@ -175,6 +183,8 @@ export class WasmService {
         } catch (error) {
             console.error('[WasmService] Error generating raw keystream:', error);
             throw error;
+        } finally {
+            releaseLock();
         }
     }
 }

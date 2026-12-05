@@ -676,5 +676,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
   social: {
     saveWeiboCookie: (rawInput: string) => ipcRenderer.invoke('social:saveWeiboCookie', rawInput),
     validateWeiboUid: (uid: string) => ipcRenderer.invoke('social:validateWeiboUid', uid)
+  },
+
+  aiChat: {
+    getStatus: () => ipcRenderer.invoke('aiChat:getStatus'),
+    listAssistants: () => ipcRenderer.invoke('aiChat:listAssistants'),
+    saveCustomAssistant: (assistant: any) => ipcRenderer.invoke('aiChat:saveCustomAssistant', assistant),
+    deleteCustomAssistant: (id: string) => ipcRenderer.invoke('aiChat:deleteCustomAssistant', id),
+    listThreads: (sessionId?: string) => ipcRenderer.invoke('aiChat:listThreads', sessionId),
+    deleteThread: (threadId: string) => ipcRenderer.invoke('aiChat:deleteThread', threadId),
+    listMemories: (sessionId: string) => ipcRenderer.invoke('aiChat:listMemories', sessionId),
+    addMemory: (sessionId: string, content: string) => ipcRenderer.invoke('aiChat:addMemory', sessionId, content),
+    deleteMemory: (memoryId: string) => ipcRenderer.invoke('aiChat:deleteMemory', memoryId),
+    sendMessage: (payload: {
+      sessionId: string
+      sessionName: string
+      assistantId: string
+      threadId?: string
+      prompt: string
+    }) => ipcRenderer.invoke('aiChat:sendMessage', payload)
   }
 })

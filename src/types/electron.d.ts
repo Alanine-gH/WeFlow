@@ -1746,6 +1746,64 @@ export interface ElectronAPI {
       date: string
     }) => Promise<{ success: boolean; message: string; generated: number; skipped: number; records: GroupSummaryRecordSummary[] }>
   }
+  aiChat: {
+    getStatus: () => Promise<{ configured: boolean; model: string; apiBaseUrl: string }>
+    listAssistants: () => Promise<Array<{
+      id: string
+      name: string
+      description: string
+      systemPrompt: string
+      presetQuestions: string[]
+      isBuiltin?: boolean
+    }>>
+    saveCustomAssistant: (assistant: {
+      id?: string
+      name: string
+      description: string
+      systemPrompt: string
+      presetQuestions: string[]
+    }) => Promise<any>
+    deleteCustomAssistant: (id: string) => Promise<boolean>
+    listThreads: (sessionId?: string) => Promise<Array<{
+      id: string
+      sessionId: string
+      sessionName: string
+      assistantId: string
+      title: string
+      messages: Array<{
+        id: string
+        role: 'user' | 'assistant'
+        content: string
+        createdAt: number
+        toolSteps?: Array<{ toolName: string; summary: string }>
+      }>
+      createdAt: number
+      updatedAt: number
+    }>>
+    deleteThread: (threadId: string) => Promise<boolean>
+    listMemories: (sessionId: string) => Promise<Array<{
+      id: string
+      sessionId: string
+      content: string
+      source: 'manual' | 'ai'
+      createdAt: number
+    }>>
+    addMemory: (sessionId: string, content: string) => Promise<{
+      id: string
+      sessionId: string
+      content: string
+      source: 'manual' | 'ai'
+      createdAt: number
+    }>
+    deleteMemory: (memoryId: string) => Promise<boolean>
+    sendMessage: (payload: {
+      sessionId: string
+      sessionName: string
+      assistantId: string
+      threadId?: string
+      prompt: string
+    }) => Promise<{ success: boolean; thread?: any; error?: string }>
+  }
 }
 
 export interface ExportOptions {

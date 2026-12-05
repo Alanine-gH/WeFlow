@@ -140,10 +140,16 @@ const MediaItem = ({ media, postType, onPreview, onMediaDeleted }: { media: SnsM
             try {
                 if (!isVideo) {
                     // For images, we proxy to get the local path/base64
-                    const result = await window.electronAPI.sns.proxyImage({
+                    let result = await window.electronAPI.sns.proxyImage({
                         url: targetUrl,
                         key: skipDecrypt ? undefined : media.key
                     })
+                    if ((!result.success || (!result.dataUrl && !result.videoPath)) && media.url && media.url !== targetUrl) {
+                        result = await window.electronAPI.sns.proxyImage({
+                            url: media.url,
+                            key: skipDecrypt ? undefined : media.key
+                        })
+                    }
                     if (cancelled) return
 
                     if (result.success) {

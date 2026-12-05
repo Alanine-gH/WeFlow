@@ -30,6 +30,7 @@ import { destroyNotificationWindow, registerNotificationHandlers, showNotificati
 import { httpService } from './services/httpService'
 import { messagePushService } from './services/messagePushService'
 import { insightService } from './services/insightService'
+import { aiChatService } from './services/aiChatService'
 import { insightRecordService } from './services/insightRecordService'
 import { insightProfileService } from './services/insightProfileService'
 import { groupSummaryService } from './services/groupSummaryService'
@@ -3914,6 +3915,18 @@ function registerIpcHandlers() {
   ipcMain.handle('analytics:getDailyBriefing', async (_, startTimestampSec?: number, endTimestampSec?: number) => {
     return analyticsService.getDailyBriefing(startTimestampSec, endTimestampSec)
   })
+
+  // ChatLab 风格 AI 对话分析与记忆管理
+  ipcMain.handle('aiChat:getStatus', () => aiChatService.getStatus())
+  ipcMain.handle('aiChat:listAssistants', () => aiChatService.listAssistants())
+  ipcMain.handle('aiChat:saveCustomAssistant', (_, assistant) => aiChatService.saveCustomAssistant(assistant))
+  ipcMain.handle('aiChat:deleteCustomAssistant', (_, id: string) => aiChatService.deleteCustomAssistant(id))
+  ipcMain.handle('aiChat:listThreads', (_, sessionId?: string) => aiChatService.listThreads(sessionId))
+  ipcMain.handle('aiChat:deleteThread', (_, threadId: string) => aiChatService.deleteThread(threadId))
+  ipcMain.handle('aiChat:listMemories', (_, sessionId: string) => aiChatService.listMemories(sessionId))
+  ipcMain.handle('aiChat:addMemory', (_, sessionId: string, content: string) => aiChatService.addMemory(sessionId, content, 'manual'))
+  ipcMain.handle('aiChat:deleteMemory', (_, memoryId: string) => aiChatService.deleteMemory(memoryId))
+  ipcMain.handle('aiChat:sendMessage', (_, payload) => aiChatService.sendMessage(payload))
 
   // 缓存管理
   ipcMain.handle('cache:clearAnalytics', async () => {
