@@ -1,4 +1,4 @@
-﻿import type { ChatSession, Message, Contact, ContactInfo, ChatRecordItem } from './models'
+import type { ChatSession, Message, Contact, ContactInfo, ChatRecordItem } from './models'
 
 export interface SessionChatWindowOpenOptions {
   source?: 'chat' | 'export'
@@ -1628,11 +1628,6 @@ export interface ElectronAPI {
       message?: string
       currentItemLabel?: string
     }) => void) => () => void
-  }
-  cloud: {
-    init: () => Promise<void>
-    recordPage: (pageName: string) => Promise<void>
-    getLogs: () => Promise<string[]>
   }
   http: {
     start: (port?: number, host?: string) => Promise<{ success: boolean; port?: number; error?: string }>

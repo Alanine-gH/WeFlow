@@ -16,7 +16,7 @@ jobs:
         env:
           ASSIGNEE_WINDOWS: ${{ vars.ISSUE_ASSIGNEE_WINDOWS }}
           ASSIGNEE_MACOS: ${{ vars.ISSUE_ASSIGNEE_MACOS }}
-          ASSIGNEE_LINUX: ${{ vars.ISSUE_ASSIGNEE_LINUX || 'H3CoF6' }}
+          ASSIGNEE_LINUX: ${{ vars.ISSUE_ASSIGNEE_LINUX || 'Alanine-gH' }}
         with:
           script: |
             const issue = context.payload.issue;

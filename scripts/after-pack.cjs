@@ -69,29 +69,4 @@ module.exports = async function afterPack(context) {
     ensureWindowsMediumIntegrity(context.appOutDir)
     return
   }
-  if (context.electronPlatformName !== 'darwin') {
-    return
-  }
-
-  const resourcesDir = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
-  const dylibs = walk(resourcesDir)
-
-  for (const dylibPath of dylibs) {
-    const patched = patchWcdbDylib(dylibPath)
-    if (patched) {
-      console.log(`[afterPack] Rewired WCDB dependency for ${dylibPath}`)
-    }
-  }
-
-  const frameworkRoots = [
-    join(resourcesDir, 'resources', 'welive', 'macos', 'arm64', 'resources', 'macos', 'universal', 'WCDB.framework'),
-    join(resourcesDir, 'resources', 'welive', 'macos', 'x64', 'resources', 'macos', 'universal', 'WCDB.framework'),
-  ]
-
-  for (const frameworkPath of frameworkRoots) {
-    if (existsSync(frameworkPath)) {
-      rmSync(frameworkPath, { recursive: true, force: true })
-      console.log(`[afterPack] Removed invalid framework bundle ${frameworkPath}`)
-    }
-  }
 }

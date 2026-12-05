@@ -4,18 +4,16 @@
   "description": "WeFlow",
   "main": "dist-electron/main.js",
   "author": {
-    "name": "cc",
-    "email": "yccccccy@proton.me"
+    "name": "Alanine-KongShuo"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/hicccc77/WeFlow"
+    "url": "https://github.com/Alanine-gH/WeFlow"
   },
   "config": {
     "electron_mirror": "https://npmmirror.com/mirrors/electron/",
     "electron_builder_binaries_mirror": "https://npmmirror.com/mirrors/electron-builder-binaries/"
   },
-  "//": "二改不应改变此处的作者与应用信息",
   "scripts": {
     "postinstall": "electron-builder install-app-deps && node scripts/ensure-electron-runtime.cjs && node scripts/prepare-electron-runtime.cjs",
     "rebuild": "electron-rebuild",
@@ -27,8 +25,8 @@
     "electron:build": "npm run build"
   },
   "dependencies": {
-    "@hicccc77/electron-liquid-glass": "^0.3.0",
     "@vscode/sudo-prompt": "^9.3.2",
+    "better-sqlite3-multiple-ciphers": "^13.2.0",
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.2",
     "electron-store": "^11.0.2",
@@ -86,7 +84,7 @@
     "appId": "com.WeFlow.app",
     "publish": {
       "provider": "github",
-      "owner": "hicccc77",
+      "owner": "Alanine-gH",
       "repo": "WeFlow",
       "releaseType": "release"
     },
@@ -103,26 +101,10 @@
       "category": "public.app-category.utilities",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "signIgnore": [
-        ".*\\/Contents\\/Resources\\/resources\\/welive\\/macos\\/.*\\/welive$"
-      ],
       "entitlements": "electron/entitlements.mac.plist",
       "entitlementsInherit": "electron/entitlements.mac.plist",
       "icon": "resources/icons/macos/icon.icns",
       "extraResources": [
-        {
-          "from": "resources/welive/macos/${arch}",
-          "to": "resources/welive/macos/${arch}",
-          "filter": [
-            "**/*",
-            "!**/*.framework",
-            "!**/*.framework/**/*"
-          ]
-        },
-        {
-          "from": "resources/wcdb/macos/universal",
-          "to": "resources/wcdb/macos/universal"
-        },
         {
           "from": "resources/wedecrypt/macos/${arch}",
           "to": "resources/wedecrypt/macos/${arch}"
@@ -158,14 +140,6 @@
       ],
       "extraResources": [
         {
-          "from": "resources/welive/win32/${arch}",
-          "to": "resources/welive/win32/${arch}"
-        },
-        {
-          "from": "resources/wcdb/win32/${arch}",
-          "to": "resources/wcdb/win32/${arch}"
-        },
-        {
           "from": "resources/wedecrypt/win32/${arch}",
           "to": "resources/wedecrypt/win32/${arch}"
         },
@@ -194,14 +168,6 @@
         }
       ],
       "extraResources": [
-        {
-          "from": "resources/welive/linux/${arch}",
-          "to": "resources/welive/linux/${arch}"
-        },
-        {
-          "from": "resources/wcdb/linux/${arch}",
-          "to": "resources/wcdb/linux/${arch}"
-        },
         {
           "from": "resources/wedecrypt/linux/${arch}",
           "to": "resources/wedecrypt/linux/${arch}"
@@ -267,12 +233,12 @@
     ],
     "afterPack": "scripts/after-pack.cjs",
     "asarUnpack": [
+      "node_modules/better-sqlite3-multiple-ciphers/**/*",
       "node_modules/silk-wasm/**/*",
       "node_modules/sherpa-onnx-node/**/*",
       "node_modules/sherpa-onnx-*/*",
       "node_modules/sherpa-onnx-*/**/*",
       "node_modules/ffmpeg-static/**/*",
-      "node_modules/@hicccc77/electron-liquid-glass/**/*",
       "resources/wedecrypt/**/*.node"
     ],
     "icon": "resources/icons/macos/icon.icns"

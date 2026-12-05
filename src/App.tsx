@@ -8,7 +8,6 @@ import HomePage from './pages/HomePage'
 import { useAppStore } from './stores/appStore'
 import { themes, useThemeStore, type ThemeId, type ThemeMode } from './stores/themeStore'
 import * as configService from './services/config'
-import * as cloudControl from './services/cloudControl'
 import { Shield } from 'lucide-react'
 import './App.scss'
 
@@ -114,10 +113,6 @@ function App() {
   const [showAgreement, setShowAgreement] = useState(false)
   const [agreementChecked, setAgreementChecked] = useState(false)
   const [agreementLoading, setAgreementLoading] = useState(true)
-
-  // 数据收集同意状态
-  const [showAnalyticsConsent, setShowAnalyticsConsent] = useState(false)
-  const [analyticsConsent, setAnalyticsConsent] = useState<boolean | null>(null)
 
   useEffect(() => {
     if (location.pathname !== '/settings') {
@@ -252,15 +247,6 @@ function App() {
         const agreed = await configService.getAgreementAccepted()
         if (!agreed) {
           setShowAgreement(true)
-        } else {
-          // 协议已同意，检查数据收集同意状态
-          const consent = await configService.getAnalyticsConsent()
-          const denyCount = await configService.getAnalyticsDenyCount()
-          setAnalyticsConsent(consent)
-          // 如果未设置同意状态且拒绝次数小于2次，显示弹窗
-          if (consent === null && denyCount < 2) {
-            setShowAnalyticsConsent(true)
-          }
         }
       } catch (e) {
         console.error('检查协议状态失败:', e)
@@ -271,47 +257,14 @@ function App() {
     checkAgreement()
   }, [])
 
-  // 初始化数据收集（仅在用户同意后）
-  useEffect(() => {
-    if (analyticsConsent === true) {
-      cloudControl.initCloudControl()
-    }
-  }, [analyticsConsent])
-
-  // 记录页面访问（仅在用户同意后）
-  useEffect(() => {
-    if (analyticsConsent !== true) return
-    const path = location.pathname
-    if (path && path !== '/') {
-      cloudControl.recordPage(path)
-    }
-  }, [location.pathname, analyticsConsent])
-
   const handleAgree = async () => {
     if (!agreementChecked) return
     await configService.setAgreementAccepted(true)
     setShowAgreement(false)
-    // 协议同意后，检查数据收集同意
-    const consent = await configService.getAnalyticsConsent()
-    if (consent === null) {
-      setShowAnalyticsConsent(true)
-    }
   }
 
   const handleDisagree = () => {
     window.electronAPI.window.close()
-  }
-
-  const handleAnalyticsAllow = async () => {
-    await configService.setAnalyticsConsent(true)
-    setAnalyticsConsent(true)
-    setShowAnalyticsConsent(false)
-  }
-
-  const handleAnalyticsDeny = async () => {
-    const denyCount = await configService.getAnalyticsDenyCount()
-    await configService.setAnalyticsDenyCount(denyCount + 1)
-    setShowAnalyticsConsent(false)
   }
 
   // 监听启动时的更新通知
@@ -661,13 +614,9 @@ function App() {
               <div className="agreement-notice">
                 <strong>这是免费软件，如果你是付费购买的话请骂死那个骗子。</strong>
                 <span className="agreement-notice-link">
-                  官方网站：
-                  <a href="https://weflow.top" target="_blank" rel="noreferrer">
-                    https://weflow.top
-                  </a>
-                  &nbsp;·&nbsp;
-                  <a href="https://github.com/hicccc77/WeFlow" target="_blank" rel="noreferrer">
-                    GitHub 仓库
+                  开源仓库：
+                  <a href="https://github.com/Alanine-gH/WeFlow" target="_blank" rel="noreferrer">
+                    https://github.com/Alanine-gH/WeFlow
                   </a>
                 </span>
               </div>
@@ -697,42 +646,6 @@ function App() {
               <div className="agreement-actions">
                 <button className="btn btn-secondary" onClick={handleDisagree}>不同意</button>
                 <button className="btn btn-primary" onClick={handleAgree} disabled={!agreementChecked}>同意并继续</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 数据收集同意弹窗 */}
-      {showAnalyticsConsent && !agreementLoading && (
-        <div className="agreement-overlay">
-          <div className="agreement-modal">
-            <div className="agreement-header">
-              <Shield size={32} />
-              <h2>使用数据收集说明</h2>
-            </div>
-            <div className="agreement-content">
-              <div className="agreement-text">
-                <p>为了持续改进 WeFlow 并提供更好的用户体验，我们希望收集一些匿名的使用数据。</p>
-
-                <h4>我们会收集什么？</h4>
-                <p>• 功能使用情况（如哪些功能被使用、使用频率）</p>
-                <p>• 应用性能数据（如加载时间、错误日志）</p>
-                <p>• 设备基本信息（如操作系统版本、应用版本）</p>
-
-                <h4>我们不会收集什么？</h4>
-                <p>• 你的聊天记录内容</p>
-                <p>• 个人身份信息</p>
-                <p>• 联系人信息</p>
-                <p>• 任何可以识别你身份的数据</p>
-                <p>• 一切你担心会涉及隐藏的数据</p>
-
-              </div>
-            </div>
-            <div className="agreement-footer">
-              <div className="agreement-actions">
-                <button className="btn btn-secondary" onClick={handleAnalyticsDeny}>不允许</button>
-                <button className="btn btn-primary" onClick={handleAnalyticsAllow}>允许</button>
               </div>
             </div>
           </div>

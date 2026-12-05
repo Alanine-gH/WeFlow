@@ -1,10 +1,10 @@
-# Maintainer: H3CoF6 <h3cof6@gmail.com>
+# Maintainer: Alanine-KongShuo
 pkgname=weflow
 pkgver=4.3.0
 pkgrel=1
 pkgdesc="A local WeChat database decryption and analysis tool"
 arch=('x86_64')
-url="https://github.com/hicccc77/weflow"
+url="https://github.com/Alanine-gH/WeFlow"
 license=('CC-BY-NC-SA-4.0')
 depends=('alsa-lib' 'gtk3' 'nss' 'glibc')
 options=('!strip' '!debug')

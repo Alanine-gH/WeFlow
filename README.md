@@ -5,17 +5,15 @@
 <h1 align="center">WeFlow</h1>
 
 <p align="center">
-  WeFlow 是一个<strong>完全本地</strong>的微信<strong>实时</strong>聊天记录查看、分析与导出工具。<br>
+  WeFlow 是一个<strong>完全本地</strong>的微信<strong>实时</strong>聊天记录查看、分析与导出工具（独立开源维护版）。<br>
   它可以获取你的微信聊天记录并将其导出，还可以根据你的聊天记录为你生成独一无二的数据与年度报告。
 </p>
 
 <p align="center">
-  <a href="https://github.com/hicccc77/WeFlow/stargazers"><img src="https://img.shields.io/github/stars/hicccc77/WeFlow?style=flat&label=Stars&labelColor=2A3B4C&color=60A5FA" alt="Stargazers"></a>
-  <a href="https://github.com/hicccc77/WeFlow/network/members"><img src="https://img.shields.io/github/forks/hicccc77/WeFlow?style=flat&label=Forks&labelColor=2A3B4C&color=60A5FA" alt="Forks"></a>
-  <a href="https://github.com/hicccc77/WeFlow/releases"><img src="https://img.shields.io/github/downloads/hicccc77/WeFlow/total?style=flat&label=Downloads&labelColor=2A3B4C&color=60A5FA" alt="Downloads"></a>
-  <br><br>
-  <a href="https://t.me/weflow_cc"><img src="https://img.shields.io/badge/Telegram-频道-60A5FA?style=flat&logo=telegram&logoColor=white&labelColor=2A3B4C&color=60A5FA" alt="Telegram Channel" style="height: 24px; vertical-align: middle;"></a>
-  <a href="https://star-history.com/#hicccc77/WeFlow"><img src="https://api.star-history.com/badge?repo=hicccc77/WeFlow&theme=dark" alt="Star History Rank" style="height: 30px; vertical-align: middle;"></a>
+  <a href="https://github.com/Alanine-gH/WeFlow/stargazers"><img src="https://img.shields.io/github/stars/Alanine-gH/WeFlow?style=flat&label=Stars&labelColor=2A3B4C&color=60A5FA" alt="Stargazers"></a>
+  <a href="https://github.com/Alanine-gH/WeFlow/network/members"><img src="https://img.shields.io/github/forks/Alanine-gH/WeFlow?style=flat&label=Forks&labelColor=2A3B4C&color=60A5FA" alt="Forks"></a>
+  <a href="https://github.com/Alanine-gH/WeFlow/releases"><img src="https://img.shields.io/github/downloads/Alanine-gH/WeFlow/total?style=flat&label=Downloads&labelColor=2A3B4C&color=60A5FA" alt="Downloads"></a>
+  <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"><img src="https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-60A5FA?style=flat&labelColor=2A3B4C" alt="License CC BY-NC-SA 4.0"></a>
 </p>
 
 > [!TIP]
@@ -23,6 +21,11 @@
 >
 > 如果导出聊天记录后，想深入分析聊天内容可以试试 [ChatLab](https://chatlab.fun/)
 
+## 独立开源版特性
+
+- **完全本地运行，零上游依赖**：已彻底移除所有闭源过期二进制（`wcdb_api.dll`、`welive.exe`）与上游云控遥测及远程配置上报接口，不向任何外部云控服务器上传设备信息或访问记录。
+- **100% 开源数据库解密引擎**：内置开源 SQLCipher 4 / `SQLite3MultipleCiphers`（`better-sqlite3-multiple-ciphers`）数据库解密引擎，无构建过期时间限制，不受上游闭源组件失效或在线服务下线影响。
+- **开发与运行体验增强**：内置 Electron 运行时本地缓存加速机制（`scripts/ensure-electron-runtime.cjs`）与 Windows MIC 完整性级别自愈机制，提升本地开发与构建稳定性。
 
 ## 主要功能
 
@@ -32,21 +35,19 @@
 - 年度报告与可视化概览
 - 导出聊天记录为 HTML 等格式
 - HTTP API 接口（面向开发者）
-- 查看完整能力清单：[详细功能](#详细功能清单)
+- 查看完整能力清单：[详细功能清单](#详细功能清单)
 
 ## 支持平台与设备
 
 | 平台 | 设备/架构 | 安装包 |
 |------|----------|--------|
-| Windows | Windows10+、x64 | `.exe` |
-| macOS | Apple Silicon（M 系列，arm64） | `.dmg` |
+| Windows | Windows 10+、x64 / arm64 | `.exe` |
+| macOS | Apple Silicon（M 系列，arm64） | `.dmg` / `.zip` |
 | Linux | x64 设备（amd64） | `.AppImage`、`.tar.gz` |
 
 ## 快速开始
 
-若你只想使用成品版本，可前往 [Releases](https://github.com/hicccc77/WeFlow/releases) 下载并安装。
-
-ArchLinux 用户可以选择 `yay -S weflow` 快速安装
+若你只想使用成品版本，可前往 [Releases](https://github.com/Alanine-gH/WeFlow/releases) 下载对应平台的安装包。
 
 ## 详细功能清单
 
@@ -59,8 +60,8 @@ ArchLinux 用户可以选择 `yay -S weflow` 快速安装
 | **群聊分析** | 查看群成员详细信息；分析群内发言排行、活跃时段和媒体内容 |
 | **年度报告** | 生成按年统计的年度报告，或跨年度的长期历史报告 |
 | **双人报告** | 选择指定好友，基于双方聊天记录生成专属分析报告 |
-| **消息导出** | 将微信聊天记录导出为多种格式：JSON、HTML、Markdown、TXT、Excel、CSV、PGSQL、ChatLab专属格式等 |
-| **朋友圈** | 解密朋友圈图片、视频、实况；导出朋友圈内容；拦截朋友圈的删除与隐藏操作； |
+| **消息导出** | 将微信聊天记录导出为多种格式：JSON、HTML、Markdown、TXT、Excel、CSV、PGSQL、ChatLab 专属格式等 |
+| **朋友圈** | 解密朋友圈图片、视频、实况；导出朋友圈内容；拦截朋友圈的删除与隐藏操作 |
 | **联系人** | 导出微信好友、群聊、公众号信息；找回部分曾经的好友 |
 | **HTTP API 映射** | 将本地消息能力映射为 HTTP API，便于对接外部系统、自动化脚本与二次开发 |
 
@@ -77,11 +78,11 @@ WeFlow 提供本地 HTTP API 服务，支持通过接口查询消息数据，可
 
 ## 面向开发者
 
-如果你想从源码构建或为项目贡献代码，请遵循以下步骤：
+如果你想从源码运行或构建打包，请遵循以下步骤：
 
 ```bash
 # 1. 克隆项目到本地
-git clone https://github.com/hicccc77/WeFlow.git
+git clone https://github.com/Alanine-gH/WeFlow.git
 cd WeFlow
 
 # 2. 安装项目依赖
@@ -89,6 +90,9 @@ npm install
 
 # 3. 运行应用（开发模式）
 npm run dev
+
+# 4. 构建生产产物
+npm run build
 ```
 
 ## 致谢
@@ -96,48 +100,10 @@ npm run dev
 - [密语 CipherTalk](https://github.com/ILoveBingLu/miyu) 为本项目提供了基础框架
 - [WeChat-Channels-Video-File-Decryption](https://github.com/Evil0ctal/WeChat-Channels-Video-File-Decryption) 提供了视频解密相关的技术参考
 
-## 推广与合作
+## 维护与开源协议
 
-如果您对 **WeFlow** 有兴趣，或者希望与我们展开深度合作或投放你的广告，欢迎随时通过邮件取得联系。我们非常期待与各位创作者、开发者及合作伙伴共同探索。
-
-### 联系方式
-
-欢迎发送邮件至：
-
-<a href="mailto:yccccccy@proton.me"><img src="https://img.shields.io/badge/Email-yccccccy%40proton.me-60A5FA?style=flat-square&logo=proton&logoColor=white&labelColor=2A3B4C" alt="Protonmail" height="24px"></a>
-
-## 合作伙伴
-
-我们非常欢迎优秀的开源社区项目团队或其他团队与我们建立长期合作关系。期待与 WeFlow 携手并进，共同建设更开放的生态！
-
-<p align="center">
-  <!-- 是的你没看错这里还是占位！
-  <a href="https://your-partner-website.com" target="_blank">
-    <img src="https://via.placeholder.com/150x50?text=Partner+1+Logo" alt="Partner Name" width="150" style="margin: 10px; vertical-align: middle;" />
-  </a> -->
-</p>
-
----
-
-## 贡献者
-
-感谢所有做出贡献的开发者！
-
-<p align="center">
-  <a href="https://github.com/hicccc77/WeFlow/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=hicccc77/WeFlow" alt="Contributors" />
-  </a>
-</p>
-
-## Star History
-
-<a href="https://www.star-history.com/#hicccc77/WeFlow&type=date&legend=top-left">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=hicccc77/WeFlow&type=date&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=hicccc77/WeFlow&type=date&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=hicccc77/WeFlow&type=date&legend=top-left" />
-  </picture>
-</a>
+- **仓库维护者**：Alanine-KongShuo（[Alanine-gH/WeFlow](https://github.com/Alanine-gH/WeFlow)）
+- **开源协议**：本项目基于 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 协议开源，仅供个人学习与研究使用，禁止用于任何商业用途。
 
 <div align="center">
 

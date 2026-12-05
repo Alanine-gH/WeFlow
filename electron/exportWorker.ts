@@ -145,9 +145,8 @@ if (config.userDataPath) {
 }
 process.env.WEFLOW_PROJECT_NAME = process.env.WEFLOW_PROJECT_NAME || 'WeFlow'
 
-// 消息导出强制走 WeLive 引擎（不提供 legacy 回退开关）；
-// 仅联系人导出仍由 worker 内置流程处理。
-const shouldUseWeliveEngine = () => config.mode !== 'contacts'
+// 已移除闭源过期的 welive.exe 引擎，全部导出统一使用内置开源 TypeScript 引擎。
+const shouldUseWeliveEngine = () => false
 
 const normalizeImageXorKey = (value: unknown): string | number | undefined => {
   if (typeof value === 'number' && Number.isFinite(value)) return value

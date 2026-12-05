@@ -60,9 +60,7 @@ Thumbs.db
 *.ipch
 *.aps
 
-wcdb/
-!resources/wcdb/
-!resources/wcdb/**
+/wcdb/
 xkey/
 server/
 *info
@@ -86,3 +84,4 @@ weflow-web-offical
 /scripts/syncWelive.py
 /WeLive
 /temp
+/AI对话/

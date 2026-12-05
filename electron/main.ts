@@ -25,7 +25,6 @@ import { videoService } from './services/videoService'
 import { snsService, isVideoUrl } from './services/snsService'
 import { windowsHelloService } from './services/windowsHelloService'
 import { exportCardDiagnosticsService } from './services/exportCardDiagnosticsService'
-import { cloudControlService } from './services/cloudControlService'
 
 import { destroyNotificationWindow, registerNotificationHandlers, showNotification, setNotificationNavigateHandler } from './windows/notificationWindow'
 import { httpService } from './services/httpService'
@@ -418,7 +417,7 @@ const resetUpdaterProviderCache = () => {
 }
 
 const getUpdaterFeedUrlByTrack = (track: 'stable' | 'preview' | 'dev'): string => {
-  const repoBase = 'https://github.com/hicccc77/WeFlow/releases'
+  const repoBase = 'https://github.com/Alanine-gH/WeFlow/releases'
   if (track === 'stable') return `${repoBase}/latest/download`
   if (track === 'preview') return `${repoBase}/download/nightly-preview`
   return `${repoBase}/download/nightly-dev`
@@ -2324,19 +2323,6 @@ function registerIpcHandlers() {
       return { success: false, error: '导出路径不能为空' }
     }
     return exportCardDiagnosticsService.exportCombinedLogs(filePath, payload?.frontendLogs || [])
-  })
-
-  // 数据收集服务
-  ipcMain.handle('cloud:init', async () => {
-    await cloudControlService.init()
-  })
-
-  ipcMain.handle('cloud:recordPage', (_, pageName: string) => {
-    cloudControlService.recordPage(pageName)
-  })
-
-  ipcMain.handle('cloud:getLogs', async () => {
-    return cloudControlService.getLogs()
   })
 
   ipcMain.handle('app:checkForUpdates', async () => {
@@ -4771,7 +4757,6 @@ const shutdownAppServices = async (): Promise<void> => {
       app.exit(0)
     }, 5000)
     forceExitTimer.unref()
-    try { await cloudControlService.stop() } catch {}
     // 停止自动下载服务
     try { await imageDownloadService.stopAutoDownload() } catch {}
     // 停止 chatService（内部会关闭 cursor 与 DB），避免退出阶段仍触发监控回调

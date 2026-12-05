@@ -1,4 +1,4 @@
-﻿import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 
 type CloseConfirmPayload = {
   canMinimizeToTray: boolean
@@ -596,14 +596,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('biz:listMessages', username, account, limit, offset),
     listPayRecords: (account?: string, limit?: number, offset?: number) =>
         ipcRenderer.invoke('biz:listPayRecords', account, limit, offset)
-  },
-
-
-  // 数据收集
-  cloud: {
-    init: () => ipcRenderer.invoke('cloud:init'),
-    recordPage: (pageName: string) => ipcRenderer.invoke('cloud:recordPage', pageName),
-    getLogs: () => ipcRenderer.invoke('cloud:getLogs')
   },
 
   // HTTP API 服务

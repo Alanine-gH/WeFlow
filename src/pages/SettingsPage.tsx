@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useMemo } from 'react'
 import { useAppStore } from '../stores/appStore'
@@ -76,7 +76,7 @@ const aiTabs: Array<{ id: Extract<SettingsTab, 'aiCommon' | 'insight' | 'aiFootp
 const isMac = navigator.userAgent.toLowerCase().includes('mac')
 const isLinux = navigator.userAgent.toLowerCase().includes('linux')
 const isWindows = !isMac && !isLinux
-const MAC_KEY_FAQ_URL = 'https://github.com/hicccc77/WeFlow/blob/main/docs/MAC-KEY-FAQ.md'
+const MAC_KEY_FAQ_URL = 'https://github.com/Alanine-gH/WeFlow/blob/main/docs/MAC-KEY-FAQ.md'
 const DEFAULT_GROUP_SUMMARY_SYSTEM_PROMPT = String(groupSummaryPrompt.defaultSystemPrompt || '').trim()
 
 const dbDirName = isMac ? '2.0b4.0.9 目录' : 'xwechat_files 目录'
@@ -231,9 +231,6 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
 
   const [wordCloudExcludeWords, setWordCloudExcludeWords] = useState<string[]>([])
   const [excludeWordsInput, setExcludeWordsInput] = useState('')
-
-  // 数据收集同意状态
-  const [analyticsConsent, setAnalyticsConsent] = useState<boolean>(false)
 
 
 
@@ -570,8 +567,6 @@ function SettingsPage({ onClose }: SettingsPageProps = {}) {
 
       const savedAutoDownloadHighRes = await configService.getAutoDownloadHighRes()
       const savedAutoDownloadWhitelist = await configService.getAutoDownloadWhitelist()
-      const savedAnalyticsConsent = await configService.getAnalyticsConsent()
-      setAnalyticsConsent(savedAnalyticsConsent ?? false)
       setAutoDownloadHighRes(savedAutoDownloadHighRes)
       setAutoDownloadSelectedIds(new Set(savedAutoDownloadWhitelist))
 
@@ -5178,33 +5173,13 @@ JSON 输出格式：
       <div className="about-footer">
         <p className="about-desc">微信聊天记录分析工具</p>
         <div className="about-links">
-          <a href="#" onClick={(e) => { e.preventDefault(); window.electronAPI.shell.openExternal('https://weflow.top') }}>官网</a>
-          <span>·</span>
-          <a href="#" onClick={(e) => { e.preventDefault(); window.electronAPI.shell.openExternal('https://github.com/hicccc77/WeFlow') }}>GitHub 仓库</a>
+          <a href="#" onClick={(e) => { e.preventDefault(); window.electronAPI.shell.openExternal('https://github.com/Alanine-gH/WeFlow') }}>GitHub 仓库</a>
           <span>·</span>
           <a href="#" onClick={(e) => { e.preventDefault(); window.electronAPI.shell.openExternal('https://chatlab.fun') }}>ChatLab</a>
           <span>·</span>
           <a href="#" onClick={(e) => { e.preventDefault(); window.electronAPI.window.openAgreementWindow() }}>用户协议</a>
         </div>
         <p className="copyright">© 2026 WeFlow. All rights reserved.</p>
-
-        <div className="log-toggle-line" style={{ marginTop: '16px', justifyContent: 'center' }}>
-          <span style={{ fontSize: '13px', opacity: 0.7 }}>匿名数据收集</span>
-          <label className="switch">
-            <input
-              type="checkbox"
-              className="switch-input"
-              checked={analyticsConsent}
-              onChange={async (e) => {
-                const consent = e.target.checked
-                setAnalyticsConsent(consent)
-                await configService.setAnalyticsConsent(consent)
-                showMessage(consent ? '已允许数据收集' : '已拒绝数据收集', true)
-              }}
-            />
-            <span className="switch-slider"></span>
-          </label>
-        </div>
       </div>
 
     </div>

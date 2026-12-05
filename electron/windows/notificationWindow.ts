@@ -8,19 +8,21 @@ const isLinux = process.platform === "linux";
 const isMac = process.platform === "darwin";
 const usesSystemNotifications = isLinux || isMac;
 
-// 原生液态玻璃（Windows 专用）：DXGI 零拷贝采集 + D3D11 玻璃管线 + DComp 直接上屏，
-// 感知滞后中位 ~6ms（Chromium 流方案 ~77ms），渲染完全不经过 Electron 进程。
-// 不可用（系统过旧 / 二进制缺失）时自动回退 Chromium 桌面流管线
-type NativeGlassModule = typeof import("@hicccc77/electron-liquid-glass");
-let nativeGlass: NativeGlassModule | null = null;
-if (!usesSystemNotifications) {
-  try {
-    const mod: NativeGlassModule = require("@hicccc77/electron-liquid-glass");
-    nativeGlass = mod.isSupported() ? mod : null;
-  } catch {
-    nativeGlass = null;
-  }
+// 原生液态玻璃（可选扩展，已解除上游包依赖；默认自动走 Chromium 桌面流回退管线）
+interface GlassPanel {
+  show(): void;
+  hide(): void;
+  destroy(): void;
+  setBounds(bounds: { x: number; y: number; width: number; height: number }): void;
+  setParams(params: Record<string, number>): void;
+  setLumaBands(bands: Array<{ id: number; x: number; y: number; width: number; height: number }>): void;
+  anchor(win: BrowserWindow): void;
 }
+interface NativeGlassModule {
+  isSupported(): boolean;
+  createPanel(options: Record<string, unknown>): GlassPanel;
+}
+const nativeGlass: NativeGlassModule | null = null;
 
 let systemNotificationService:
   | typeof import("../services/systemNotificationService")
@@ -66,7 +68,7 @@ function scheduleIdleDestroy() {
 
 // 原生玻璃面板：与通知窗口一样常驻复用（创建后隐藏待命），
 // 展示期跟随渲染层上报的卡片实测矩形（notification:glassRect）
-let glassPanel: import("@hicccc77/electron-liquid-glass").GlassPanel | null = null;
+let glassPanel: GlassPanel | null = null;
 // 面板创建时的 dpr：原生端几何常量按 dpr 换算且仅在创建时设定，
 // 显示器缩放变化后必须重建面板，否则复用旧 dpr 会算错折射几何
 let glassPanelDpr = 0;

@@ -81,9 +81,8 @@ export interface LiquidGlassProps {
     /** 屏幕实时视频流：就绪后替换静态快照，折射随桌面实时更新 */
     backdropStream?: MediaStream | null
     /**
-     * 原生玻璃模式（Windows）：模糊/折射/色散由主进程的原生面板在窗口下方渲染
-     * （@hicccc77/electron-liquid-glass，DXGI 零拷贝 + D3D11，感知滞后中位 ~6ms），
-     * 组件内不再渲染折射背景层，只保留色调纱层、内容与边缘高光
+     * 原生玻璃模式（Windows）：模糊/折射/色散由主进程的可选原生面板在窗口下方渲染，
+     * 不可用时自动走 Chromium 桌面流回退管线，组件内保留色调纱层、内容与边缘高光
      */
     nativeBackdrop?: boolean
     onClick?: () => void
