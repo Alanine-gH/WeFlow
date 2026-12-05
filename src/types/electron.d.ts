@@ -1781,19 +1781,40 @@ export interface ElectronAPI {
       updatedAt: number
     }>>
     deleteThread: (threadId: string) => Promise<boolean>
-    listMemories: (sessionId: string) => Promise<Array<{
+    listMemories: (sessionId: string, scope?: 'session' | 'global' | 'all') => Promise<Array<{
       id: string
+      scope: 'session' | 'global'
       sessionId: string
       content: string
       source: 'manual' | 'ai'
       createdAt: number
+      updatedAt?: number
     }>>
-    addMemory: (sessionId: string, content: string) => Promise<{
-      id: string
-      sessionId: string
-      content: string
-      source: 'manual' | 'ai'
-      createdAt: number
+    addMemory: (sessionId: string, content: string, scope?: 'session' | 'global') => Promise<{
+      success: boolean
+      item?: {
+        id: string
+        scope: 'session' | 'global'
+        sessionId: string
+        content: string
+        source: 'manual' | 'ai'
+        createdAt: number
+        updatedAt?: number
+      }
+      error?: string
+    }>
+    updateMemory: (memoryId: string, content: string) => Promise<{
+      success: boolean
+      item?: {
+        id: string
+        scope: 'session' | 'global'
+        sessionId: string
+        content: string
+        source: 'manual' | 'ai'
+        createdAt: number
+        updatedAt?: number
+      }
+      error?: string
     }>
     deleteMemory: (memoryId: string) => Promise<boolean>
     sendMessage: (payload: {

@@ -3923,8 +3923,9 @@ function registerIpcHandlers() {
   ipcMain.handle('aiChat:deleteCustomAssistant', (_, id: string) => aiChatService.deleteCustomAssistant(id))
   ipcMain.handle('aiChat:listThreads', (_, sessionId?: string) => aiChatService.listThreads(sessionId))
   ipcMain.handle('aiChat:deleteThread', (_, threadId: string) => aiChatService.deleteThread(threadId))
-  ipcMain.handle('aiChat:listMemories', (_, sessionId: string) => aiChatService.listMemories(sessionId))
-  ipcMain.handle('aiChat:addMemory', (_, sessionId: string, content: string) => aiChatService.addMemory(sessionId, content, 'manual'))
+  ipcMain.handle('aiChat:listMemories', (_, sessionId: string, scope?: 'session' | 'global' | 'all') => aiChatService.listMemories(sessionId, scope))
+  ipcMain.handle('aiChat:addMemory', (_, sessionId: string, content: string, scope?: 'session' | 'global') => aiChatService.addMemory(sessionId, content, 'manual', scope || 'session'))
+  ipcMain.handle('aiChat:updateMemory', (_, memoryId: string, content: string) => aiChatService.updateMemory(memoryId, content))
   ipcMain.handle('aiChat:deleteMemory', (_, memoryId: string) => aiChatService.deleteMemory(memoryId))
   ipcMain.handle('aiChat:sendMessage', (_, payload) => aiChatService.sendMessage(payload))
 

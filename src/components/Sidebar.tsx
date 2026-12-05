@@ -341,7 +341,9 @@ function Sidebar({ collapsed }: SidebarProps) {
             className={`nav-item ${isActive('/ai-chat') ? 'active' : ''}`}
             title={collapsed ? 'AI 对话' : undefined}
           >
-            <span className="nav-icon"><Bot size={20} /></span>
+            <span className="nav-icon">
+              <img src="./logo.png" alt="WeFlow AI" style={{ width: 20, height: 20, borderRadius: 5, objectFit: 'cover' }} />
+            </span>
             <span className="nav-label">AI 对话</span>
           </NavLink>
 

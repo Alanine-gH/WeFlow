@@ -685,8 +685,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteCustomAssistant: (id: string) => ipcRenderer.invoke('aiChat:deleteCustomAssistant', id),
     listThreads: (sessionId?: string) => ipcRenderer.invoke('aiChat:listThreads', sessionId),
     deleteThread: (threadId: string) => ipcRenderer.invoke('aiChat:deleteThread', threadId),
-    listMemories: (sessionId: string) => ipcRenderer.invoke('aiChat:listMemories', sessionId),
-    addMemory: (sessionId: string, content: string) => ipcRenderer.invoke('aiChat:addMemory', sessionId, content),
+    listMemories: (sessionId: string, scope?: 'session' | 'global' | 'all') => ipcRenderer.invoke('aiChat:listMemories', sessionId, scope),
+    addMemory: (sessionId: string, content: string, scope?: 'session' | 'global') => ipcRenderer.invoke('aiChat:addMemory', sessionId, content, scope),
+    updateMemory: (memoryId: string, content: string) => ipcRenderer.invoke('aiChat:updateMemory', memoryId, content),
     deleteMemory: (memoryId: string) => ipcRenderer.invoke('aiChat:deleteMemory', memoryId),
     sendMessage: (payload: {
       sessionId: string

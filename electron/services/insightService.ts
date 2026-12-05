@@ -353,7 +353,10 @@ function callApi(
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(body).toString(),
-        Authorization: `Bearer ${apiKey}`
+        Authorization: `Bearer ${apiKey}`,
+        'User-Agent': `WeFlow/${app.getVersion() || '5.0.0'}`,
+        'X-Title': 'WeFlow',
+        'HTTP-Referer': 'https://github.com/Alanine-gH/WeFlow'
       }
     }
 

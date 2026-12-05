@@ -50,10 +50,12 @@ interface ThreadItem {
 
 interface MemoryItem {
   id: string
+  scope: 'session' | 'global'
   sessionId: string
   content: string
   source: 'manual' | 'ai'
   createdAt: number
+  updatedAt?: number
 }
 
 const SLASH_SKILLS = [
@@ -87,6 +89,9 @@ export default function AIChatPage() {
   const [errorMsg, setErrorMsg] = useState('')
   const [showSlashMenu, setShowSlashMenu] = useState(false)
   const [newMemoryInput, setNewMemoryInput] = useState('')
+  const [memoryScope, setMemoryScope] = useState<'session' | 'global'>('session')
+  const [memorySaving, setMemorySaving] = useState(false)
+  const [memoryFeedback, setMemoryFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
   const [showCustomModal, setShowCustomModal] = useState(false)
   const [customName, setCustomName] = useState('')
@@ -130,14 +135,16 @@ export default function AIChatPage() {
     void init()
   }, [])
 
-  const loadSessionContext = useCallback(async (sessionId: string) => {
+  const loadSessionContext = useCallback(async (sessionId: string, preserveActiveThread = false) => {
     const [threadList, memoryList] = await Promise.all([
       window.electronAPI.aiChat.listThreads(sessionId),
-      window.electronAPI.aiChat.listMemories(sessionId)
+      window.electronAPI.aiChat.listMemories(sessionId, 'all')
     ])
     setThreads(threadList || [])
     setMemories(memoryList || [])
-    setActiveThreadId(threadList?.[0]?.id || '')
+    if (!preserveActiveThread) {
+      setActiveThreadId(threadList?.[0]?.id || '')
+    }
   }, [])
 
   useEffect(() => {
@@ -210,16 +217,46 @@ export default function AIChatPage() {
 
   const handleAddMemory = async () => {
     const content = newMemoryInput.trim()
-    if (!content || !selectedSession) return
-    await window.electronAPI.aiChat.addMemory(selectedSession.username, content)
-    setNewMemoryInput('')
-    await loadSessionContext(selectedSession.username)
+    if (!content) {
+      setMemoryFeedback({ type: 'err', text: '请先输入记忆内容' })
+      return
+    }
+    if (memoryScope === 'session' && !selectedSession) {
+      setMemoryFeedback({ type: 'err', text: '请先在左侧选择一个联系人或群聊' })
+      return
+    }
+    if (memorySaving) return
+    setMemorySaving(true)
+    setMemoryFeedback(null)
+    try {
+      const targetSid = memoryScope === 'global' ? '' : (selectedSession?.username || '')
+      const res = await window.electronAPI.aiChat.addMemory(targetSid, content, memoryScope)
+      if (res && res.success && res.item) {
+        setNewMemoryInput('')
+        setMemories((prev) => [res.item!, ...prev])
+        setMemoryFeedback({ type: 'ok', text: '记忆已保存，后续 AI 分析将自动参考' })
+        if (selectedSession) {
+          await loadSessionContext(selectedSession.username, true)
+        }
+      } else {
+        setMemoryFeedback({ type: 'err', text: res?.error || '保存记忆失败' })
+      }
+    } catch (e) {
+      setMemoryFeedback({ type: 'err', text: `保存记忆异常: ${e instanceof Error ? e.message : String(e)}` })
+    } finally {
+      setMemorySaving(false)
+    }
   }
 
   const handleDeleteMemory = async (id: string) => {
-    await window.electronAPI.aiChat.deleteMemory(id)
-    if (selectedSession) {
-      await loadSessionContext(selectedSession.username)
+    try {
+      await window.electronAPI.aiChat.deleteMemory(id)
+      setMemories((prev) => prev.filter((m) => m.id !== id))
+      if (selectedSession) {
+        await loadSessionContext(selectedSession.username, true)
+      }
+    } catch (e) {
+      setMemoryFeedback({ type: 'err', text: `删除记忆失败: ${String(e)}` })
     }
   }
 
@@ -339,6 +376,11 @@ export default function AIChatPage() {
             <div className="ai-chat-messages-area">
               {(!activeThread || activeThread.messages.length === 0) ? (
                 <div className="ai-chat-welcome">
+                  <img
+                    src="./logo.png"
+                    alt="WeFlow AI"
+                    style={{ width: 52, height: 52, borderRadius: 14, boxShadow: '0 6px 20px rgba(0,0,0,0.35)' }}
+                  />
                   <h2>
                     使用 <span className="accent">{currentAssistant?.name || '通用分析助手'}</span> 开始对话
                   </h2>
@@ -371,6 +413,12 @@ export default function AIChatPage() {
               ) : (
                 activeThread.messages.map((m) => (
                   <div key={m.id} className={`ai-msg-row ${m.role}`}>
+                    {m.role === 'assistant' && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
+                        <img src="./logo.png" alt="WeFlow" style={{ width: 18, height: 18, borderRadius: 5 }} />
+                        <span>WeFlow · {currentAssistant?.name || 'AI 助手'}</span>
+                      </div>
+                    )}
                     {m.role === 'assistant' && m.toolSteps && m.toolSteps.length > 0 && (
                       <div className="tool-steps">
                         {m.toolSteps.map((step, idx) => (
@@ -472,26 +520,83 @@ export default function AIChatPage() {
           </>
         ) : (
           <div className="ai-memory-pane">
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => setMemoryScope('session')}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border-color, rgba(255,255,255,0.14))',
+                  background: memoryScope === 'session' ? 'rgba(244,63,94,0.16)' : 'transparent',
+                  color: memoryScope === 'session' ? '#fb7185' : 'var(--text-secondary)',
+                  fontSize: 12,
+                  cursor: 'pointer'
+                }}
+              >
+                当前对象记忆（{selectedSession?.nickName || '未选择'}）
+              </button>
+              <button
+                type="button"
+                onClick={() => setMemoryScope('global')}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border-color, rgba(255,255,255,0.14))',
+                  background: memoryScope === 'global' ? 'rgba(244,63,94,0.16)' : 'transparent',
+                  color: memoryScope === 'global' ? '#fb7185' : 'var(--text-secondary)',
+                  fontSize: 12,
+                  cursor: 'pointer'
+                }}
+              >
+                全局记忆（所有会话通用）
+              </button>
+            </div>
+
             <div className="memory-add-row">
               <input
                 type="text"
-                placeholder={`添加关于「${selectedSession?.nickName || ''}」的长期记忆（如：对方生日、偏好、关系背景）...`}
+                placeholder={
+                  memoryScope === 'global'
+                    ? '添加全局记忆（如：我的性格偏好、沟通习惯、分析风格要求）...'
+                    : `添加关于「${selectedSession?.nickName || ''}」的长期记忆（如：异地恋、对方生日、相处背景）...`
+                }
                 value={newMemoryInput}
                 onChange={(e) => setNewMemoryInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') void handleAddMemory() }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    void handleAddMemory()
+                  }
+                }}
               />
-              <button type="button" onClick={() => void handleAddMemory()}>添加记忆</button>
+              <button type="button" disabled={memorySaving} onClick={() => void handleAddMemory()}>
+                {memorySaving ? '保存中...' : '添加记忆'}
+              </button>
             </div>
+
+            {memoryFeedback && (
+              <div style={{
+                fontSize: 12,
+                padding: '8px 12px',
+                borderRadius: 8,
+                border: `1px solid ${memoryFeedback.type === 'ok' ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.45)'}`,
+                color: memoryFeedback.type === 'ok' ? '#4ade80' : '#f87171',
+                background: memoryFeedback.type === 'ok' ? 'rgba(34,197,94,0.08)' : 'rgba(239,68,68,0.08)'
+              }}>
+                {memoryFeedback.text}
+              </div>
+            )}
 
             {memories.map((m) => (
               <div key={m.id} className="memory-card">
                 <div>
                   <div className="memory-content">{m.content}</div>
                   <div className="memory-meta">
-                    {m.source === 'ai' ? 'AI 自动沉淀' : '手动记录'} · {new Date(m.createdAt).toLocaleString('zh-CN')}
+                    {m.scope === 'global' ? '全局记忆' : '当前对象'} · {m.source === 'ai' ? 'AI 自动沉淀' : '手动记录'} · {new Date(m.createdAt).toLocaleString('zh-CN')}
                   </div>
                 </div>
-                <button type="button" onClick={() => void handleDeleteMemory(m.id)}>
+                <button type="button" onClick={() => void handleDeleteMemory(m.id)} title="删除记忆">
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -499,7 +604,7 @@ export default function AIChatPage() {
 
             {memories.length === 0 && (
               <div style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--text-secondary)', fontSize: 13 }}>
-                暂无针对该联系人的记忆条目。在 AI 对话中让助手记住重点，或在此手动添加。
+                暂无记忆条目。在上方输入内容并点击「添加记忆」，或在 AI 对话中让助手记住重点。
               </div>
             )}
           </div>
