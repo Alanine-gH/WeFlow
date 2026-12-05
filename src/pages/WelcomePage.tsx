@@ -114,6 +114,8 @@ function WelcomePage({ standalone = false }: WelcomePageProps) {
   const [error, setError] = useState('')
   const [isConnecting, setIsConnecting] = useState(false)
   const [isDetectingPath, setIsDetectingPath] = useState(false)
+  const [detectedCandidates, setDetectedCandidates] = useState<string[]>([])
+  const autoScanTriggeredRef = useRef(false)
   const [isScanningWxid, setIsScanningWxid] = useState(false)
   const [isFetchingDbKey, setIsFetchingDbKey] = useState(false)
   const [isFetchingImageKey, setIsFetchingImageKey] = useState(false)
@@ -397,6 +399,10 @@ function WelcomePage({ standalone = false }: WelcomePageProps) {
     try {
       const result = await window.electronAPI.dbPath.autoDetect()
       if (result.success && result.path) {
+        const candidates = Array.isArray(result.candidates) && result.candidates.length > 0
+          ? result.candidates
+          : [result.path]
+        setDetectedCandidates(candidates)
         const validationError = validatePath(result.path)
         setDbPath(result.path)
         if (validationError) {
@@ -405,7 +411,8 @@ function WelcomePage({ standalone = false }: WelcomePageProps) {
           setError('')
         }
       } else {
-        setError(result.error || '未能检测到数据库目录')
+        setDetectedCandidates([])
+        setError(result.error || '全盘扫描未发现 xwechat_files 目录，请手动输入或浏览选择')
       }
     } catch (e) {
       setError(`自动检测失败: ${e}`)
@@ -413,6 +420,14 @@ function WelcomePage({ standalone = false }: WelcomePageProps) {
       setIsDetectingPath(false)
     }
   }
+
+  useEffect(() => {
+    const activeStep = steps[stepIndex]
+    if (activeStep?.id === 'db' && !dbPath.trim() && !autoScanTriggeredRef.current) {
+      autoScanTriggeredRef.current = true
+      void handleAutoDetectPath()
+    }
+  }, [stepIndex, steps, dbPath])
 
   const handleSelectCachePath = async () => {
     try {
@@ -953,14 +968,36 @@ function WelcomePage({ standalone = false }: WelcomePageProps) {
                 </div>
                 <div className="action-row">
                   <button className="btn btn-secondary" onClick={handleAutoDetectPath} disabled={isDetectingPath}>
-                    <FolderSearch size={16} /> {isDetectingPath ? '检测中...' : '自动检测'}
+                    <FolderSearch size={16} /> {isDetectingPath ? '全盘扫描中...' : '全盘扫描'}
                   </button>
                   <button className="btn btn-secondary" onClick={handleSelectPath}>
                     <FolderOpen size={16} /> 浏览...
                   </button>
                 </div>
 
-                <div className="field-hint">请选择微信-设置-存储位置对应的目录</div>
+                {detectedCandidates.length > 1 && (
+                  <div className="field-hint" style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    <span>发现多个目录：</span>
+                    {detectedCandidates.map((cand) => (
+                      <button
+                        key={cand}
+                        type="button"
+                        className={`btn btn-secondary`}
+                        style={{
+                          padding: '3px 8px',
+                          fontSize: 12,
+                          opacity: dbPath === cand ? 1 : 0.75,
+                          borderColor: dbPath === cand ? 'var(--primary-color, #d4af37)' : undefined
+                        }}
+                        onClick={() => handleDbPathChange(cand)}
+                      >
+                        {cand}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="field-hint">将优先全盘扫描 xwechat_files 目录；若仍未找到，请手动输入或浏览微信存储位置</div>
               </div>
             )}
 

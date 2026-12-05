@@ -1,8 +1,13 @@
-import { join, basename } from 'path'
+import { join, basename, resolve } from 'path'
 import { existsSync, readdirSync, statSync, readFileSync } from 'fs'
+import { readdir } from 'fs/promises'
 import { homedir } from 'os'
 import { createDecipheriv } from 'crypto'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
 import { expandHomePath } from '../utils/pathUtils'
+
+const execFileAsync = promisify(execFile)
 
 export interface WxidInfo {
   wxid: string
@@ -86,51 +91,289 @@ export class DbPathService {
   }
 
 
-  /**
-   * 自动检测微信数据库根目录
-   */
-  async autoDetect(): Promise<{ success: boolean; path?: string; error?: string }> {
+  private async queryRegistryValue(keyPath: string, valueName: string): Promise<string | null> {
+    if (process.platform !== 'win32') return null
     try {
-      const possiblePaths: string[] = []
+      const { stdout } = await execFileAsync(
+        'reg.exe',
+        ['query', keyPath, '/v', valueName],
+        { timeout: 3000, windowsHide: true }
+      )
+      const lines = String(stdout || '').split(/\r?\n/)
+      for (const line of lines) {
+        const match = line.match(/^\s*\S+\s+REG_(?:SZ|EXPAND_SZ)\s+(.+)$/i)
+        if (match && match[1]) {
+          return match[1].trim()
+        }
+      }
+    } catch { }
+    return null
+  }
+
+  private async getWindowsDocumentsPaths(): Promise<string[]> {
+    const home = homedir()
+    const docsSet = new Set<string>([join(home, 'Documents'), join(home, 'OneDrive', 'Documents')])
+    const regDocs = await this.queryRegistryValue(
+      'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders',
+      'Personal'
+    )
+    if (regDocs) {
+      const expanded = regDocs
+        .replace(/%USERPROFILE%/gi, home)
+        .replace(/%HOMEDRIVE%%HOMEPATH%/gi, home)
+      if (expanded && !expanded.includes('%')) {
+        docsSet.add(expanded)
+      }
+    }
+    return Array.from(docsSet).filter((p) => existsSync(p))
+  }
+
+  private async getWindowsWeChatRegistryPaths(): Promise<string[]> {
+    if (process.platform !== 'win32') return []
+    const docsPaths = await this.getWindowsDocumentsPaths()
+    const results: string[] = []
+    const regKeys = [
+      'HKCU\\Software\\Tencent\\Weixin',
+      'HKCU\\Software\\Tencent\\WeChat',
+      'HKCU\\Software\\Tencent\\bugReport\\Weixin',
+      'HKCU\\Software\\Tencent\\bugReport\\WeChat'
+    ]
+    for (const key of regKeys) {
+      const val = await this.queryRegistryValue(key, 'FileSavePath')
+      if (!val) continue
+      if (/^MyDocument:/i.test(val)) {
+        for (const docDir of docsPaths) {
+          results.push(join(docDir, 'xwechat_files'))
+          results.push(join(docDir, 'WeChat Files'))
+        }
+      } else {
+        const cleaned = val.trim()
+        results.push(cleaned)
+        results.push(join(cleaned, 'xwechat_files'))
+        results.push(join(cleaned, 'WeChat Files'))
+      }
+    }
+    return results
+  }
+
+  private getWindowsAvailableDrives(): string[] {
+    const drives: string[] = []
+    for (let code = 67; code <= 90; code++) {
+      const letter = String.fromCharCode(code)
+      const root = `${letter}:\\`
+      try {
+        if (existsSync(root)) drives.push(root)
+      } catch { }
+    }
+    return drives
+  }
+
+  private evaluateDbRootCandidate(candidatePath: string): { path: string; accountCount: number; latestMtime: number } | null {
+    try {
+      if (!existsSync(candidatePath)) return null
+      const accounts = this.findAccountDirs(candidatePath)
+      if (accounts.length > 0) {
+        let latestMtime = 0
+        for (const acc of accounts) {
+          try {
+            const st = statSync(join(candidatePath, acc))
+            if (st.mtimeMs > latestMtime) latestMtime = st.mtimeMs
+          } catch { }
+        }
+        return { path: resolve(candidatePath), accountCount: accounts.length, latestMtime }
+      }
+      if (this.isAccountDir(candidatePath)) {
+        const st = statSync(candidatePath)
+        return { path: resolve(candidatePath), accountCount: 1, latestMtime: st.mtimeMs }
+      }
+    } catch { }
+    return null
+  }
+
+  private async scanDirectoriesForWeChat(
+    roots: string[],
+    maxDepth = 5,
+    timeoutMs = 20000
+  ): Promise<string[]> {
+    const skipDirNames = new Set([
+      'windows', 'program files', 'program files (x86)', 'programdata',
+      '$recycle.bin', 'system volume information', 'recovery', 'perflogs',
+      'winsxs', 'node_modules', '.git', '.svn', '.vscode', '.cache',
+      'temp', 'tmp', 'appdata', 'msocache', 'intel', 'amd', 'nvidia',
+      'drivers', 'boot', 'efi', 'system32', 'syswow64'
+    ])
+    const found = new Map<string, { path: string; accountCount: number; latestMtime: number }>()
+    const visited = new Set<string>()
+    const queue: Array<{ dir: string; depth: number }> = []
+    for (const r of roots) {
+      const resolved = resolve(r)
+      if (!visited.has(resolved.toLowerCase())) {
+        visited.add(resolved.toLowerCase())
+        queue.push({ dir: resolved, depth: 0 })
+      }
+    }
+
+    const deadline = Date.now() + timeoutMs
+    let index = 0
+
+    const processNext = async (): Promise<void> => {
+      while (index < queue.length && Date.now() < deadline) {
+        const current = queue[index++]
+        if (!current || current.depth > maxDepth) continue
+
+        let entries: import('fs').Dirent[]
+        try {
+          entries = await readdir(current.dir, { withFileTypes: true })
+        } catch {
+          continue
+        }
+
+        for (const entry of entries) {
+          if (Date.now() >= deadline) break
+          if (!entry.isDirectory()) continue
+
+          const nameLower = entry.name.toLowerCase()
+          if (skipDirNames.has(nameLower) || nameLower.startsWith('$') || nameLower.startsWith('.')) {
+            continue
+          }
+
+          const fullPath = join(current.dir, entry.name)
+          const key = fullPath.toLowerCase()
+          if (visited.has(key)) continue
+          visited.add(key)
+
+          if (nameLower === 'xwechat_files' || nameLower === 'wechat files') {
+            const evaluated = this.evaluateDbRootCandidate(fullPath)
+            if (evaluated) {
+              found.set(evaluated.path.toLowerCase(), evaluated)
+              continue
+            }
+          }
+
+          if (nameLower === 'db_storage') {
+            const accountDir = current.dir
+            const parentDir = resolve(accountDir, '..')
+            const evalParent = this.evaluateDbRootCandidate(parentDir)
+            if (evalParent) {
+              found.set(evalParent.path.toLowerCase(), evalParent)
+              continue
+            }
+            const evalAcc = this.evaluateDbRootCandidate(accountDir)
+            if (evalAcc) {
+              found.set(evalAcc.path.toLowerCase(), evalAcc)
+              continue
+            }
+          }
+
+          if (current.depth + 1 < maxDepth) {
+            queue.push({ dir: fullPath, depth: current.depth + 1 })
+          }
+        }
+      }
+    }
+
+    const workers = Array.from({ length: 6 }, () => processNext())
+    await Promise.all(workers)
+
+    return Array.from(found.values())
+      .sort((a, b) => {
+        if (b.accountCount !== a.accountCount) return b.accountCount - a.accountCount
+        return b.latestMtime - a.latestMtime
+      })
+      .map((item) => item.path)
+  }
+
+  /**
+   * 自动检测微信数据库根目录（快速探测 + 全盘扫描兜底）
+   */
+  async autoDetect(): Promise<{ success: boolean; path?: string; candidates?: string[]; error?: string }> {
+    try {
+      const quickPaths: string[] = []
       const home = homedir()
 
       if (process.platform === 'darwin') {
-        // macOS 微信 4.0.5+ 新路径（优先检测）
         const appSupportBase = join(home, 'Library', 'Containers', 'com.tencent.xinWeChat', 'Data', 'Library', 'Application Support', 'com.tencent.xinWeChat')
         if (existsSync(appSupportBase)) {
           try {
             const entries = readdirSync(appSupportBase)
             for (const entry of entries) {
-              // 匹配形如 2.0b4.0.9 的版本目录
               if (/^\d+\.\d+b\d+\.\d+/.test(entry) || /^\d+\.\d+\.\d+/.test(entry)) {
-                possiblePaths.push(join(appSupportBase, entry))
+                quickPaths.push(join(appSupportBase, entry))
               }
             }
           } catch { }
         }
-        // macOS 旧路径兜底
-        possiblePaths.push(join(home, 'Library', 'Containers', 'com.tencent.xinWeChat', 'Data', 'Documents', 'xwechat_files'))
+        quickPaths.push(join(home, 'Library', 'Containers', 'com.tencent.xinWeChat', 'Data', 'Documents', 'xwechat_files'))
+        quickPaths.push(join(home, 'Documents', 'xwechat_files'))
+      } else if (process.platform === 'win32') {
+        const regPaths = await this.getWindowsWeChatRegistryPaths()
+        quickPaths.push(...regPaths)
+
+        const docsPaths = await this.getWindowsDocumentsPaths()
+        for (const docDir of docsPaths) {
+          quickPaths.push(join(docDir, 'xwechat_files'))
+          quickPaths.push(join(docDir, 'WeChat Files'))
+        }
+
+        const drives = this.getWindowsAvailableDrives()
+        for (const drive of drives) {
+          quickPaths.push(
+            join(drive, 'xwechat_files'),
+            join(drive, 'WeChat', 'xwechat_files'),
+            join(drive, 'Weixin', 'xwechat_files'),
+            join(drive, 'Tencent', 'xwechat_files'),
+            join(drive, 'Documents', 'xwechat_files'),
+            join(drive, 'WeChat Files'),
+            join(drive, 'WeChat', 'WeChat Files')
+          )
+        }
       } else {
-        // Windows 微信4.x 数据目录
-        possiblePaths.push(join(home, 'Documents', 'xwechat_files'))
+        quickPaths.push(
+          join(home, '.local', 'share', 'WeChat', 'xwechat_files'),
+          join(home, 'Documents', 'xwechat_files'),
+          join(home, 'xwechat_files')
+        )
       }
 
-      for (const path of possiblePaths) {
-        if (!existsSync(path)) continue
-
-        // 检查是否有有效的账号目录，或本身就是账号目录
-        const accounts = this.findAccountDirs(path)
-        if (accounts.length > 0) {
-          return { success: true, path }
-        }
-
-        // 如果该目录本身就是账号目录（直接包含 db_storage 等）
-        if (this.isAccountDir(path)) {
-          return { success: true, path }
+      const quickMatches: Array<{ path: string; accountCount: number; latestMtime: number }> = []
+      const seenQuick = new Set<string>()
+      for (const p of quickPaths) {
+        if (!p) continue
+        const norm = resolve(p).toLowerCase()
+        if (seenQuick.has(norm)) continue
+        seenQuick.add(norm)
+        const evaluated = this.evaluateDbRootCandidate(p)
+        if (evaluated) {
+          quickMatches.push(evaluated)
         }
       }
 
-      return { success: false, error: '未能自动检测到微信数据库目录' }
+      if (quickMatches.length > 0) {
+        quickMatches.sort((a, b) => {
+          if (b.accountCount !== a.accountCount) return b.accountCount - a.accountCount
+          return b.latestMtime - a.latestMtime
+        })
+        const candidates = quickMatches.map((m) => m.path)
+        return { success: true, path: candidates[0], candidates }
+      }
+
+      // 快速路径未命中：执行全盘深度扫描
+      const scanRoots = process.platform === 'win32'
+        ? this.getWindowsAvailableDrives()
+        : [home]
+      const scannedCandidates = await this.scanDirectoriesForWeChat(scanRoots, 5, 20000)
+      if (scannedCandidates.length > 0) {
+        return {
+          success: true,
+          path: scannedCandidates[0],
+          candidates: scannedCandidates
+        }
+      }
+
+      return {
+        success: false,
+        error: '已全盘扫描未检测到 xwechat_files 目录，请手动输入或浏览选择'
+      }
     } catch (e) {
       return { success: false, error: String(e) }
     }

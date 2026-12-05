@@ -48,6 +48,43 @@ export interface ContactRanking {
   lastMessageTime: number | null
 }
 
+export interface DailyBriefingMentionItem {
+  sessionId: string
+  groupName: string
+  senderUsername: string
+  senderName: string
+  createTime: number
+  content: string
+  isAtAll: boolean
+}
+
+export interface DailyBriefingPrivateContact {
+  sessionId: string
+  displayName: string
+  avatarUrl?: string
+  sentCount: number
+  receivedCount: number
+  replied: boolean
+  lastMessageTime: number
+  lastMessagePreview: string
+}
+
+export interface DailyBriefingData {
+  startTimestamp: number
+  endTimestamp: number
+  totalMessages: number
+  privateTotalMessages: number
+  groupTotalMessages: number
+  privateContactedMeCount: number
+  privateRepliedCount: number
+  replyRate: number
+  unrepliedContacts: DailyBriefingPrivateContact[]
+  activePrivateContacts: DailyBriefingPrivateContact[]
+  mentionsCount: number
+  mentionGroupsCount: number
+  mentions: DailyBriefingMentionItem[]
+}
+
 class AnalyticsService {
   private configService: ConfigService
   private fallbackAggregateCache: { key: string; data: any; updatedAt: number } | null = null
@@ -826,6 +863,177 @@ class AnalyticsService {
       this.selfSentDailyCache = { key: cacheKey, data: verifiedData, updatedAt: Date.now() }
 
       return { success: true, data: verifiedData }
+    } catch (e) {
+      return { success: false, error: String(e) }
+    }
+  }
+
+  async getDailyBriefing(startTimestampSec?: number, endTimestampSec?: number): Promise<{ success: boolean; data?: DailyBriefingData; error?: string }> {
+    try {
+      const conn = await this.ensureConnected()
+      if (!conn.success || !conn.cleanedWxid) {
+        return { success: false, error: conn.error || '未连接数据库' }
+      }
+
+      const nowSec = Math.floor(Date.now() / 1000)
+      const startOfToday = Math.floor(new Date(new Date().setHours(0, 0, 0, 0)).getTime() / 1000)
+      const startSec = Number.isFinite(startTimestampSec) && (startTimestampSec || 0) > 0
+        ? Math.floor(startTimestampSec!)
+        : startOfToday
+      const endSec = Number.isFinite(endTimestampSec) && (endTimestampSec || 0) > 0
+        ? Math.floor(endTimestampSec!)
+        : nowSec
+
+      const sessionRes = await wcdbService.getSessions()
+      if (!sessionRes.success || !Array.isArray(sessionRes.sessions)) {
+        return { success: false, error: sessionRes.error || '获取会话列表失败' }
+      }
+
+      const excluded = new Set(await this.getExcludedUsernames())
+      const selfWxid = conn.cleanedWxid
+
+      // 解析自身昵称用于文本 @匹配 兜底
+      let selfNames: string[] = []
+      try {
+        const selfNameRes = await wcdbService.getDisplayNames([selfWxid])
+        const selfName = selfNameRes.success && selfNameRes.map ? selfNameRes.map[selfWxid] : ''
+        if (selfName && selfName !== selfWxid) selfNames.push(selfName)
+      } catch { }
+
+      const candidateSessions = sessionRes.sessions.filter((s: any) => {
+        const sid = String(s.username || '')
+        if (!sid || excluded.has(sid)) return false
+        if (sid.startsWith('gh_') || sid === 'weixin' || sid === 'filehelper' || sid === 'fmessage' || sid === 'newsapp' || sid === 'tmessage') {
+          return false
+        }
+        const lastTs = Number(s.lastTimestamp || s.sortTimestamp || 0)
+        return lastTs === 0 || lastTs >= startSec
+      })
+
+      const privateContacts: DailyBriefingPrivateContact[] = []
+      const mentions: DailyBriefingMentionItem[] = []
+      let totalMessages = 0
+      let privateTotalMessages = 0
+      let groupTotalMessages = 0
+      const senderUsernamesToResolve = new Set<string>()
+      const sessionIdsToResolve = candidateSessions.map((s: any) => String(s.username))
+
+      const [displayNamesRes, avatarsRes] = await Promise.all([
+        wcdbService.getDisplayNames(sessionIdsToResolve),
+        wcdbService.getAvatarUrls(sessionIdsToResolve)
+      ])
+      const displayNameMap = (displayNamesRes.success && displayNamesRes.map) ? displayNamesRes.map : {}
+      const avatarMap = (avatarsRes.success && avatarsRes.map) ? avatarsRes.map : {}
+
+      for (const s of candidateSessions) {
+        const sid = String(s.username || '')
+        const isGroup = sid.endsWith('@chatroom')
+        const msgRes = await wcdbService.getNewMessages(sid, Math.max(0, startSec - 1), 1000)
+        if (!msgRes.success || !Array.isArray(msgRes.messages) || msgRes.messages.length === 0) continue
+
+        const inRange = msgRes.messages.filter((m: any) => {
+          const ts = Number(m.createTime || 0)
+          return ts >= startSec && ts <= endSec
+        })
+        if (inRange.length === 0) continue
+
+        totalMessages += inRange.length
+        if (isGroup) {
+          groupTotalMessages += inRange.length
+          const groupName = displayNameMap[sid] || String(s.nickName || sid)
+          for (const m of inRange) {
+            const isSend = Number(m.isSend) === 1 || String(m.senderUsername || '') === selfWxid
+            if (isSend) continue
+            const content = String(m.content || '')
+            const rawSource = String(m.source || '')
+            const hasAtXml = rawSource.includes(`<atuserlist>`) && (
+              rawSource.includes(selfWxid) ||
+              rawSource.includes('announcement@all')
+            )
+            const hasAtAllText = content.includes('@所有人') || content.includes('@全体成员')
+            const hasAtSelfText = selfNames.some((n) => n && content.includes(`@${n}`))
+            if (hasAtXml || hasAtAllText || hasAtSelfText) {
+              const senderUsername = String(m.senderUsername || sid)
+              senderUsernamesToResolve.add(senderUsername)
+              mentions.push({
+                sessionId: sid,
+                groupName,
+                senderUsername,
+                senderName: senderUsername,
+                createTime: Number(m.createTime || 0),
+                content: content.replace(/\s+/g, ' ').trim() || '[消息]',
+                isAtAll: hasAtAllText || rawSource.includes('announcement@all')
+              })
+            }
+          }
+        } else {
+          privateTotalMessages += inRange.length
+          let sentCount = 0
+          let receivedCount = 0
+          let lastMsg: any = null
+          for (const m of inRange) {
+            const isSend = Number(m.isSend) === 1 || String(m.senderUsername || '') === selfWxid
+            if (isSend) sentCount++
+            else receivedCount++
+            if (!lastMsg || Number(m.createTime || 0) >= Number(lastMsg.createTime || 0)) {
+              lastMsg = m
+            }
+          }
+          if (receivedCount > 0 || sentCount > 0) {
+            const displayName = displayNameMap[sid] || String(s.nickName || sid)
+            const previewRaw = String(lastMsg?.content || '').replace(/\s+/g, ' ').trim()
+            const preview = previewRaw.length > 60 ? `${previewRaw.slice(0, 60)}...` : (previewRaw || '[非文本消息]')
+            privateContacts.push({
+              sessionId: sid,
+              displayName,
+              avatarUrl: avatarMap[sid],
+              sentCount,
+              receivedCount,
+              replied: sentCount > 0,
+              lastMessageTime: Number(lastMsg?.createTime || 0),
+              lastMessagePreview: preview
+            })
+          }
+        }
+      }
+
+      if (senderUsernamesToResolve.size > 0) {
+        const senderRes = await wcdbService.getDisplayNames(Array.from(senderUsernamesToResolve))
+        const senderMap = (senderRes.success && senderRes.map) ? senderRes.map : {}
+        for (const item of mentions) {
+          item.senderName = senderMap[item.senderUsername] || item.senderUsername
+        }
+      }
+
+      mentions.sort((a, b) => b.createTime - a.createTime)
+      privateContacts.sort((a, b) => b.lastMessageTime - a.lastMessageTime)
+
+      const contactedMe = privateContacts.filter((c) => c.receivedCount > 0)
+      const replied = contactedMe.filter((c) => c.replied)
+      const unreplied = contactedMe.filter((c) => !c.replied)
+      const replyRate = contactedMe.length > 0
+        ? Math.round((replied.length / contactedMe.length) * 1000) / 10
+        : 100
+      const mentionGroupsCount = new Set(mentions.map((m) => m.sessionId)).size
+
+      return {
+        success: true,
+        data: {
+          startTimestamp: startSec,
+          endTimestamp: endSec,
+          totalMessages,
+          privateTotalMessages,
+          groupTotalMessages,
+          privateContactedMeCount: contactedMe.length,
+          privateRepliedCount: replied.length,
+          replyRate,
+          unrepliedContacts: unreplied,
+          activePrivateContacts: privateContacts.slice(0, 50),
+          mentionsCount: mentions.length,
+          mentionGroupsCount,
+          mentions: mentions.slice(0, 200)
+        }
+      }
     } catch (e) {
       return { success: false, error: String(e) }
     }

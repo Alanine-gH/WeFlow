@@ -40,6 +40,7 @@ const AccountManagementPage = lazy(() => import('./pages/AccountManagementPage')
 const BackupPage = lazy(() => import('./pages/BackupPage'))
 const InsightInboxPage = lazy(() => import('./pages/InsightInboxPage'))
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
+const DailyBriefingPage = lazy(() => import('./pages/DailyBriefingPage'))
 const GroupAnalyticsPage = lazy(() => import('./pages/GroupAnalyticsPage'))
 const AnnualReportPage = lazy(() => import('./pages/AnnualReportPage'))
 const AnnualReportWindow = lazy(() => import('./pages/AnnualReportWindow'))
@@ -696,6 +697,7 @@ function App() {
                 <Route path="/analytics/private" element={<AnalyticsWelcomePage />} />
                 <Route path="/analytics/private/view" element={<AnalyticsPage />} />
                 <Route path="/analytics/group" element={<GroupAnalyticsPage />} />
+            <Route path="/analytics/daily" element={<DailyBriefingPage />} />
                 <Route path="/analytics/view" element={<RouteStateRedirect to="/analytics/private/view" />} />
                 <Route path="/group-analytics" element={<RouteStateRedirect to="/analytics/group" />} />
                 <Route path="/annual-report" element={<AnnualReportPage />} />

@@ -86,6 +86,19 @@ export interface AnnualReportData {
     lateCount: number
     periodDesc: string
   } | null
+  richInsights?: {
+    personaTitle: string
+    personaSubtitle: string
+    personaNarrative: string
+    nightIndex: number
+    initiativeIndex: number
+    replyAgilityIndex: number
+    estimatedWords: number
+    equivalentBooks: number
+    peakWeekdayLabel: string
+    peakHourLabel: string
+    lateNightRatio: number
+  }
 }
 
 export interface AvailableYearsLoadProgress {
@@ -1577,6 +1590,64 @@ class AnnualReportService {
         }
       }
 
+      // 计算年度富文本人格与数字切片洞察
+      const weekdayLabels = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+      let peakDayOfWeek = 0
+      let peakHour = 21
+      let peakHourMax = -1
+      let lateNightTotal = 0
+      let totalHeatmapMsgs = 0
+
+      for (let dayIdx = 0; dayIdx < 7; dayIdx++) {
+        for (let h = 0; h < 24; h++) {
+          const val = heatmapData[dayIdx]?.[h] || 0
+          totalHeatmapMsgs += val
+          if (h >= 0 && h <= 4) lateNightTotal += val
+          if (val > peakHourMax) {
+            peakHourMax = val
+            peakDayOfWeek = dayIdx
+            peakHour = h
+          }
+        }
+      }
+
+      const lateNightRatio = totalHeatmapMsgs > 0
+        ? Math.round((lateNightTotal / totalHeatmapMsgs) * 1000) / 10
+        : 0
+      const nightIndex = Math.min(100, Math.round(lateNightRatio * 3.2))
+      const initiativeIndex = socialInitiative
+        ? Math.min(100, Math.max(8, Math.round(socialInitiative.initiativeRate)))
+        : 50
+      const avgRespSec = responseSpeed?.avgResponseTime ?? 300
+      const replyAgilityIndex = Math.min(100, Math.max(12, Math.round(100 - Math.min(avgRespSec, 600) / 7)))
+
+      let personaTitle = '人间烟火记录者'
+      let personaSubtitle = 'THE QUIET CHRONICLER'
+      let personaNarrative = '你不急于在喧嚣里抢占话筒，却总能在恰当的时刻留下一句有温度的回应。'
+
+      if (lateNightRatio >= 18) {
+        personaTitle = '深夜灵魂共振师'
+        personaSubtitle = 'NOCTURNAL RESONATOR'
+        personaNarrative = '白昼属于日程与奔忙，而零点之后的屏幕微光里，才藏着你最真实、最不设防的倾诉。'
+      } else if (initiativeIndex >= 62) {
+        personaTitle = '主动破冰的恒星'
+        personaSubtitle = 'GRAVITATIONAL INITIATOR'
+        personaNarrative = '在大多数人等待消息提示音的时候，你总是那个先伸出手、把沉默变成故事的人。'
+      } else if (replyAgilityIndex >= 82) {
+        personaTitle = '瞬时回应守护者'
+        personaSubtitle = 'INSTANT ECHO KEEPER'
+        personaNarrative = '你的对话框很少让人久等，每一次秒回背后，都是把对方放在心尖上的温柔惯性。'
+      } else if (totalMessages >= 50000) {
+        personaTitle = '热忱满格的叙述家'
+        personaSubtitle = 'BOUNDLESS STORYTELLER'
+        personaNarrative = '几万条消息连成了一条奔涌的河，把细碎的日常、吐槽与牵挂，都酿成了可翻阅的史诗。'
+      }
+
+      const estimatedWords = Math.round(totalMessages * 11.5)
+      const equivalentBooks = Math.max(1, Math.round((estimatedWords / 50000) * 10) / 10)
+      const peakWeekdayLabel = weekdayLabels[peakDayOfWeek] || '周五'
+      const peakHourLabel = `${String(peakHour).padStart(2, '0')}:00`
+
       const reportData: AnnualReportData = {
         year: reportYear,
         totalMessages,
@@ -1593,7 +1664,20 @@ class AnnualReportService {
         responseSpeed,
         topPhrases,
         snsStats: snsStatsResult,
-        lostFriend
+        lostFriend,
+        richInsights: {
+          personaTitle,
+          personaSubtitle,
+          personaNarrative,
+          nightIndex,
+          initiativeIndex,
+          replyAgilityIndex,
+          estimatedWords,
+          equivalentBooks,
+          peakWeekdayLabel,
+          peakHourLabel,
+          lateNightRatio
+        }
       }
 
       return { success: true, data: reportData }

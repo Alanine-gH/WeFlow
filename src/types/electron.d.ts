@@ -523,7 +523,7 @@ export interface ElectronAPI {
     }>
   }
   dbPath: {
-    autoDetect: () => Promise<{ success: boolean; path?: string; error?: string }>
+    autoDetect: () => Promise<{ success: boolean; path?: string; candidates?: string[]; error?: string }>
     scanWxids: (rootPath: string) => Promise<WxidInfo[]>
     scanWxidCandidates: (rootPath: string) => Promise<WxidInfo[]>
     getDefault: () => Promise<string>
@@ -1147,6 +1147,51 @@ export interface ElectronAPI {
         avatarUrl?: string
         wechatId?: string
       }>
+      error?: string
+    }>
+    getDailyBriefing: (startTimestampSec?: number, endTimestampSec?: number) => Promise<{
+      success: boolean
+      data?: {
+        startTimestamp: number
+        endTimestamp: number
+        totalMessages: number
+        privateTotalMessages: number
+        groupTotalMessages: number
+        privateContactedMeCount: number
+        privateRepliedCount: number
+        replyRate: number
+        unrepliedContacts: Array<{
+          sessionId: string
+          displayName: string
+          avatarUrl?: string
+          sentCount: number
+          receivedCount: number
+          replied: boolean
+          lastMessageTime: number
+          lastMessagePreview: string
+        }>
+        activePrivateContacts: Array<{
+          sessionId: string
+          displayName: string
+          avatarUrl?: string
+          sentCount: number
+          receivedCount: number
+          replied: boolean
+          lastMessageTime: number
+          lastMessagePreview: string
+        }>
+        mentionsCount: number
+        mentionGroupsCount: number
+        mentions: Array<{
+          sessionId: string
+          groupName: string
+          senderUsername: string
+          senderName: string
+          createTime: number
+          content: string
+          isAtAll: boolean
+        }>
+      }
       error?: string
     }>
     onProgress: (callback: (payload: { status: string; progress: number }) => void) => () => void

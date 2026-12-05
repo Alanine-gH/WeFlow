@@ -60,6 +60,19 @@ interface AnnualReportData {
     lateCount: number
     periodDesc: string
   } | null
+  richInsights?: {
+    personaTitle: string
+    personaSubtitle: string
+    personaNarrative: string
+    nightIndex: number
+    initiativeIndex: number
+    replyAgilityIndex: number
+    estimatedWords: number
+    equivalentBooks: number
+    peakWeekdayLabel: string
+    peakHourLabel: string
+    lateNightRatio: number
+  }
 }
 
 const DecodeText = ({
@@ -116,7 +129,7 @@ function AnnualReportWindow() {
   const [loadingProgress, setLoadingProgress] = useState(0)
   const [loadingStage, setLoadingStage] = useState('正在初始化...')
 
-  const TOTAL_SCENES = 11
+  const TOTAL_SCENES = 13
   const [currentScene, setCurrentScene] = useState(0)
   const [isAnimating, setIsAnimating] = useState(false)
   const p0CanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -442,6 +455,8 @@ function AnnualReportWindow() {
       'THE_SPARK',
       'FADING_SIGNALS',
       'LEXICON',
+      'CHRONO_PORTRAIT',
+      'DIGITAL_ECHOES',
       'EXTRACTION'
     ]
 
@@ -981,8 +996,159 @@ function AnnualReportWindow() {
         )}
       </div>
 
-      {/* S10: EXTRACTION (白色反色结束页 / Data Receipt) */}
-      <div className={getSceneClass(10)} id="scene-10" style={{ color: COLOR.paperInk }}>
+      {/* S10: CHRONO PORTRAIT (年度人格档案 & 数字切片) */}
+      <div className={getSceneClass(10)} id="scene-10">
+        <div className="reveal-wrap en-tag">
+          <div className="reveal-inner serif scene0-cn-tag">年度人格档案</div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: 'min(860px, 84vw)', margin: '0 auto', gap: '3vh', zIndex: 20 }}>
+          <div className="reveal-wrap" style={{ textAlign: 'center' }}>
+            <div className="reveal-inner delay-1">
+              <div className="mono" style={{ fontSize: '0.78rem', letterSpacing: '0.32em', color: COLOR.accentMuted, marginBottom: '1vh' }}>
+                {reportData.richInsights?.personaSubtitle || 'THE QUIET CHRONICLER'}
+              </div>
+              <div className="serif" style={{ fontSize: 'clamp(2.2rem, 5vw, 3.8rem)', color: COLOR.accentGold, fontWeight: 700, lineHeight: 1.15 }}>
+                {reportData.richInsights?.personaTitle || '人间烟火记录者'}
+              </div>
+            </div>
+          </div>
+
+          <div className="reveal-wrap" style={{ maxWidth: '680px', textAlign: 'center' }}>
+            <div className="reveal-inner serif delay-2" style={{ fontSize: 'clamp(1rem, 1.4vw, 1.2rem)', color: COLOR.textSoft, lineHeight: 1.85 }}>
+              “{reportData.richInsights?.personaNarrative || '你不急于在喧嚣里抢占话筒，却总能在恰当的时刻留下一句有温度的回应。'}”
+            </div>
+          </div>
+
+          <div className="reveal-wrap" style={{ width: '100%' }}>
+            <div className="reveal-inner delay-3" style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: '20px',
+              padding: '24px 28px',
+              borderRadius: '16px',
+              border: '1px solid rgba(var(--c-gold-rgb), 0.22)',
+              background: 'rgba(18, 16, 12, 0.56)',
+              backdropFilter: 'blur(12px)'
+            }}>
+              {[
+                { label: '夜行共振指数', value: reportData.richInsights?.nightIndex ?? 24, hint: `凌晨发言占比 ${reportData.richInsights?.lateNightRatio ?? 0}%` },
+                { label: '主动破冰指数', value: reportData.richInsights?.initiativeIndex ?? 50, hint: `主动发起 ${reportData.socialInitiative?.initiativeRate ?? 50}% 会话` },
+                { label: '瞬时响应力', value: reportData.richInsights?.replyAgilityIndex ?? 65, hint: `峰值时段 ${reportData.richInsights?.peakWeekdayLabel || '周五'} ${reportData.richInsights?.peakHourLabel || '21:00'}` }
+              ].map((item) => (
+                <div key={item.label} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                    <span className="serif" style={{ fontSize: '0.9rem', color: COLOR.textSoft }}>{item.label}</span>
+                    <span className="mono num-display" style={{ fontSize: '1.25rem', color: COLOR.accentGold }}>{item.value}</span>
+                  </div>
+                  <div style={{ height: '6px', borderRadius: '999px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                    <div style={{ width: `${item.value}%`, height: '100%', background: 'linear-gradient(90deg, rgba(var(--c-gold-rgb), 0.45), var(--c-gold-strong))', borderRadius: '999px' }} />
+                  </div>
+                  <span style={{ fontSize: '0.75rem', color: COLOR.textMuted }}>{item.hint}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="reveal-wrap" style={{ textAlign: 'center' }}>
+            <div className="reveal-inner serif delay-4" style={{ fontSize: '1rem', color: COLOR.textMuted, lineHeight: 1.8 }}>
+              这一年，你敲下与收到的文字约合 <strong className="num-display" style={{ color: COLOR.accentGold }}>{(reportData.richInsights?.estimatedWords ?? Math.round(reportData.totalMessages * 11.5)).toLocaleString()}</strong> 字，
+              相当于写完了 <strong className="num-display" style={{ color: COLOR.accentGold }}>{reportData.richInsights?.equivalentBooks ?? 1}</strong> 本《小王子》。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* S11: DIGITAL ECHOES (朋友圈回响 & 年度注脚) */}
+      <div className={getSceneClass(11)} id="scene-11">
+        <div className="reveal-wrap en-tag">
+          <div className="reveal-inner serif scene0-cn-tag">岁月注脚</div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: 'min(860px, 84vw)', margin: '0 auto', gap: '3.2vh', zIndex: 20 }}>
+          {reportData.snsStats && reportData.snsStats.totalPosts > 0 ? (
+            <>
+              <div className="reveal-wrap" style={{ textAlign: 'center' }}>
+                <div className="reveal-inner delay-1">
+                  <div className="serif" style={{ fontSize: 'clamp(1.6rem, 3.2vw, 2.5rem)', color: COLOR.textStrong }}>
+                    你在朋友圈留下了 <strong className="num-display" style={{ color: COLOR.accentGold }}>{reportData.snsStats.totalPosts}</strong> 次光影切片
+                  </div>
+                  <div className="serif" style={{ fontSize: '0.98rem', color: COLOR.textMuted, marginTop: '1vh' }}>
+                    每一次按下红心，都是不动声色的隔空拥抱。
+                  </div>
+                </div>
+              </div>
+
+              <div className="reveal-wrap" style={{ width: '100%' }}>
+                <div className="reveal-inner delay-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '20px' }}>
+                  <div style={{ padding: '20px 24px', borderRadius: '14px', border: '1px solid rgba(var(--c-gold-rgb), 0.2)', background: 'rgba(18, 16, 12, 0.52)' }}>
+                    <div className="serif" style={{ fontSize: '0.88rem', color: COLOR.accentMuted, marginBottom: '12px' }}>最懂你的点赞常客</div>
+                    {reportData.snsStats.topLikers.slice(0, 3).map((person, idx) => (
+                      <div key={person.username + idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: idx < 2 ? '1px dashed rgba(255,255,255,0.08)' : 'none' }}>
+                        <span className="serif" style={{ color: COLOR.textSoft }}>{idx + 1}. {person.displayName}</span>
+                        <span className="mono num-display" style={{ color: COLOR.accentGold }}>{person.count} 次</span>
+                      </div>
+                    ))}
+                    {reportData.snsStats.topLikers.length === 0 && (
+                      <div className="serif" style={{ color: COLOR.textMuted, fontSize: '0.9rem' }}>暂无点赞互动记录</div>
+                    )}
+                  </div>
+
+                  <div style={{ padding: '20px 24px', borderRadius: '14px', border: '1px solid rgba(var(--c-gold-rgb), 0.2)', background: 'rgba(18, 16, 12, 0.52)' }}>
+                    <div className="serif" style={{ fontSize: '0.88rem', color: COLOR.accentMuted, marginBottom: '12px' }}>你最常驻足的心动主页</div>
+                    {reportData.snsStats.topLiked.slice(0, 3).map((person, idx) => (
+                      <div key={person.username + idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: idx < 2 ? '1px dashed rgba(255,255,255,0.08)' : 'none' }}>
+                        <span className="serif" style={{ color: COLOR.textSoft }}>{idx + 1}. {person.displayName}</span>
+                        <span className="mono num-display" style={{ color: COLOR.accentGold }}>{person.count} 次</span>
+                      </div>
+                    ))}
+                    {reportData.snsStats.topLiked.length === 0 && (
+                      <div className="serif" style={{ color: COLOR.textMuted, fontSize: '0.9rem' }}>暂无点赞记录</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="reveal-wrap" style={{ textAlign: 'center', maxWidth: '660px' }}>
+              <div className="reveal-inner delay-1">
+                <div className="serif" style={{ fontSize: 'clamp(1.6rem, 3.2vw, 2.5rem)', color: COLOR.textStrong, lineHeight: 1.5 }}>
+                  比起把生活摊开在广场，你更愿意把心事写进一对一的对话框
+                </div>
+                <div className="serif" style={{ fontSize: '1rem', color: COLOR.textMuted, marginTop: '2vh', lineHeight: 1.85 }}>
+                  这一年，你与 <strong className="num-display" style={{ color: COLOR.accentGold }}>{reportData.totalFriends}</strong> 位联系人产生过交集，
+                  {reportData.longestStreak ? `最长的一段连续陪伴绵延了 ${reportData.longestStreak.days} 个日夜。` : '每一条消息都是时间留下的微光。'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {reportData.topPhrases && reportData.topPhrases.length > 0 && (
+            <div className="reveal-wrap" style={{ textAlign: 'center', maxWidth: '720px' }}>
+              <div className="reveal-inner serif delay-3" style={{
+                padding: '16px 26px',
+                borderRadius: '999px',
+                border: '1px solid rgba(var(--c-gold-rgb), 0.25)',
+                background: 'rgba(var(--c-gold-rgb), 0.06)',
+                color: COLOR.textSoft,
+                fontSize: '0.96rem'
+              }}>
+                年度口头禅切片：把{' '}
+                {reportData.topPhrases.slice(0, 3).map((p, idx) => (
+                  <span key={p.phrase + idx}>
+                    <strong style={{ color: COLOR.accentGold }}>「{p.phrase}」</strong>
+                    {idx < Math.min(3, reportData.topPhrases!.length) - 1 ? '、' : ''}
+                  </span>
+                ))}
+                说进了风里，也说进了彼此的日常。
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* S12: EXTRACTION (白色反色结束页 / Data Receipt) */}
+      <div className={getSceneClass(12)} id="scene-12" style={{ color: COLOR.paperInk }}>
         <div className="reveal-wrap en-tag" style={{ zIndex: 20 }}>
           <div className="reveal-inner serif scene0-cn-tag" style={{ color: COLOR.paperMuted }}>旅程的终点</div>
         </div>

@@ -434,6 +434,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getExcludedUsernames: () => ipcRenderer.invoke('analytics:getExcludedUsernames'),
     setExcludedUsernames: (usernames: string[]) => ipcRenderer.invoke('analytics:setExcludedUsernames', usernames),
     getExcludeCandidates: () => ipcRenderer.invoke('analytics:getExcludeCandidates'),
+    getDailyBriefing: (startTimestampSec?: number, endTimestampSec?: number) =>
+      ipcRenderer.invoke('analytics:getDailyBriefing', startTimestampSec, endTimestampSec),
     onProgress: (callback: (payload: { status: string; progress: number }) => void) => {
       ipcRenderer.on('analytics:progress', (_, payload) => callback(payload))
       return () => ipcRenderer.removeAllListeners('analytics:progress')

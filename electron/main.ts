@@ -3911,6 +3911,10 @@ function registerIpcHandlers() {
     return analyticsService.getExcludeCandidates()
   })
 
+  ipcMain.handle('analytics:getDailyBriefing', async (_, startTimestampSec?: number, endTimestampSec?: number) => {
+    return analyticsService.getDailyBriefing(startTimestampSec, endTimestampSec)
+  })
+
   // 缓存管理
   ipcMain.handle('cache:clearAnalytics', async () => {
     return analyticsService.clearCache()
